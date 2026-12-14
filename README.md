@@ -1,36 +1,86 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Horizon Innovatech — Site web
 
-## Getting Started
+Site vitrine d'Horizon Innovatech (construction de bâtiments, routes et génie civil),
+construit selon le cahier des charges : Next.js 16 · TypeScript · Tailwind CSS v4.
 
-First, run the development server:
+## Démarrage
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev        # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Autres scripts : `npm run build` (production), `npm run start`, `npm run lint`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Structure
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Route | Contenu |
+| --- | --- |
+| `/` | Accueil : hero, statistiques, services, à-propos aperçu, réalisations à la une, méthode, actualités, CTA devis |
+| `/a-propos` | Histoire, chiffres, vision, mission, valeurs |
+| `/services` | Bâtiments, routes, génie civil, terrassement — pagination 4 services/page (`?page=`) |
+| `/realisations` | Galerie filtrable (Bâtiments / Routes / Génie civil) + visionneuse photo |
+| `/realisations/[slug]` | Fiche projet détaillée (défi, résultat, galerie, fiche technique) |
+| `/actualites` + `/actualites/[slug]` | Actualités de l'entreprise (pagination 4 articles/page) |
+| `/contact` | Coordonnées, WhatsApp, formulaire de contact, carte Mapbox du bureau (styles Plan/3D clairs) |
+| `/devis` | Formulaire de demande de devis (validation client + serveur, référence de suivi) |
+| `/admin` | Tableau de bord (connexion démo `horizon-admin`) : Aperçu, Services, Réalisations, Actualités, Contact (devis + messages), Utilisateurs, Paramètres — modifications persistées côté serveur (`data/site-content.json`) et appliquées immédiatement au site public ; migration PostgreSQL/Prisma/Auth.js prévue en phase 2 |
 
-## Learn More
+Fonctionnalités : design responsive, bouton WhatsApp flottant, SEO complet
+(métadonnées par page, Open Graph, JSON-LD, `sitemap.xml`, `robots.txt`),
+animations d'apparition au scroll respectant `prefers-reduced-motion`.
 
-To learn more about Next.js, take a look at the following resources:
+## Contenu à personnaliser (fourni par Horizon Innovatech)
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Tout le contenu éditable est centralisé dans **`lib/content.ts`** :
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- coordonnées (téléphone, WhatsApp, e-mail, adresse) — valeurs provisoires en tête de fichier ;
+- logo officiel (composant `components/layout/Logo.tsx` + `public/favicon.svg`) ;
+- photos des réalisations (actuellement des photos Unsplash de démonstration) ;
+- textes de présentation, services, projets et actualités.
 
-## Deploy on Vercel
+## Carte Mapbox (page Contact)
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+La carte du bureau utilise Mapbox GL JS. Elle nécessite un jeton public
+(`NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN`, format `pk.…`, à créer sur
+[account.mapbox.com](https://account.mapbox.com/access-tokens)) dans
+`.env.local` ou dans les variables d'environnement Vercel. Sans jeton,
+la page affiche un repli propre en attendant la configuration. Les
+coordonnées du marqueur se règlent dans `lib/content.ts`
+(`SITE.latitude` / `SITE.longitude`, centre de Cotonou par défaut).
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Données du site & tableau de bord
+
+Le contenu du site public (services, réalisations, actualités, utilisateurs,
+coordonnées/paramètres) est stocké côté serveur dans **`data/site-content.json`**
+et lu par toutes les pages (`lib/server-content.ts`). Le tableau de bord
+(`/admin`, mot de passe `horizon-admin`) lit et modifie ce contenu via
+l'API `/api/admin/content` ; chaque modification régénère le site public
+immédiatement. Les demandes de devis et messages de contact sont persistés
+dans `data/requests.json` (généré au runtime, non versionné).
+
+Pour réinitialiser le contenu aux valeurs par défaut de `lib/content.ts` :
+`node scripts/seed-content.mjs`.
+
+> Hébergement : le système de fichiers d'un hébergeur serverless (Vercel)
+> n'est pas persistant en écriture. Pour la production, migrez vers
+> PostgreSQL (voir ci-dessous) — les écritures y échoueront proprement
+> sinon.
+
+## Phase 2 — Base de données PostgreSQL & authentification réelle
+
+Le schéma PostgreSQL est prêt dans `prisma/schema.prisma`
+(modèles `QuoteRequest`, `ContactMessage`, `Project`, `Article`, `Service`, `User`).
+Pour l'activer :
+
+1. Renseigner `DATABASE_URL` (voir `.env.example`) ;
+2. `npm install prisma @prisma/client && npx prisma migrate dev` ;
+3. Remplacer les lectures/écritures de `lib/server-content.ts` par Prisma
+   (mêmes formes de données) ;
+4. Remplacer l'authentification démo de `/admin` par Auth.js
+   (l'API `/api/admin/content` vérifiera alors la vraie session).
+
+## Déploiement
+
+Hébergement prévu : Vercel (`vercel` depuis la racine, ou import GitHub).
+Penser à définir `NEXT_PUBLIC_SITE_URL` avec le domaine final pour le SEO.

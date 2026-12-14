@@ -1,26 +1,150 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+@theme {
+  --color-navy-950: #000000;
+  --color-navy-900: #000000;
+  --color-navy-800: #000000;
+  --color-navy-700: #ffffff;
+  --color-brand-600: #a90909;
+  --color-brand-500: #a90909;
+  --color-brand-400: #a90909;
+  --color-sand-50: #f7f5f1;
+  --color-sand-100: #efeae1;
+  --color-sand-200: #e2d9c8;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-inter);
+  --font-display: var(--font-archivo);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  scroll-behavior: smooth;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  background: #f7f1f1;
+  color: #0f2138;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-display {
+  font-family: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Bandes diagonales "chantier" */
+.hazard {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    #a90909 0 14px,
+    #000000 14px 28px
+  );
+}
+.blueprint-grid {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+  background-size: 44px 44px;
+}
+.dot-grid-light {
+  background-image: radial-gradient(rgba(15, 33, 56, 0.12) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+/* Animation d'apparition au scroll (composant Reveal) */
+.reveal {
+  opacity: 0;
+  transform: translateY(26px);
+  transition: opacity 0.7s cubic-bezier(0.22, 1, 0.36, 1), transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+  transition-delay: var(--reveal-delay, 0ms);
+}
+.reveal.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+@media (prefers-reduced-motion: reduce) {
+  .mobile-drawer { transition: none; }
+  .reveal { opacity: 1; transform: none; transition: none; }
+  .btn-shine::after { display: none; }
+  html { scroll-behavior: auto; }
+}
+
+@keyframes marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+.animate-marquee {
+  animation: marquee 32s linear infinite;
+}
+
+@keyframes pulse-ring {
+  0% { box-shadow: 0 0 0 0 rgba(37, 211, 102, 0.45); }
+  70% { box-shadow: 0 0 0 16px rgba(37, 211, 102, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(37, 211, 102, 0); }
+}
+.whatsapp-pulse {
+  animation: pulse-ring 2.4s infinite;
+}
+
+/* Barre de défilement discrète (panneau Activité récente du dashboard) */
+.nice-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #33415c transparent;
+}
+.nice-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+.nice-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.nice-scroll::-webkit-scrollbar-thumb {
+  background: #33415c;
+  border-radius: 999px;
+}
+
+/* Reflet blanc qui balaye les boutons colorés en aller-retour */
+@keyframes shine-sweep {
+  from {
+    left: -70%;
+  }
+  to {
+    left: 120%;
+  }
+}
+.btn-shine {
+  position: relative;
+  overflow: hidden;
+}
+.btn-shine::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -70%;
+  width: 45%;
+  background: linear-gradient(
+    105deg,
+    transparent,
+    rgba(255, 255, 255, 0.55),
+    transparent
+  );
+  transform: skewX(-20deg);
+  animation: shine-sweep 2.6s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+
+/* Panneau de menu mobile coulissant (droite -> gauche) : la visibilité
+   bascule en fin de transition de fermeture pour rester animée. */
+.mobile-drawer {
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.22, 1), visibility 0s linear 0s;
+}
+.mobile-drawer.is-closed {
+  visibility: hidden;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.22, 1), visibility 0s linear 0.35s;
+}
+
+::selection {
+  background: #a90909;
+  color: #fff;
 }

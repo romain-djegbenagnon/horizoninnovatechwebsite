@@ -1,0 +1,113 @@
+// Horizon Innovatech — Schéma PostgreSQL (phase 2 : base de données)
+// Activation : renseigner DATABASE_URL (voir .env.example), puis
+//   npm i prisma @prisma/client && npx prisma migrate dev
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RequestStatus {
+  NOUVELLE
+  EN_COURS
+  TRAITEE
+}
+
+enum ProjectCategory {
+  BATIMENTS
+  ROUTES
+  GENIE_CIVIL
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String?
+  email        String   @unique
+  passwordHash String?
+  role         String   @default("ADMIN")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model QuoteRequest {
+  id          String        @id @default(cuid())
+  reference   String        @unique
+  name        String
+  phone       String
+  email          String?
+  projectType String
+  location    String
+  budget      String?
+  deadline    String?
+  description String
+  status      RequestStatus @default(NOUVELLE)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([status])
+}
+
+model ContactMessage {
+  id        String        @id @default(cuid())
+  reference String        @unique
+  name      String
+  phone     String
+  email     String?
+  subject   String
+  message   String
+  status    RequestStatus @default(NOUVELLE)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@index([status])
+}
+
+model Project {
+  id          String          @id @default(cuid())
+  slug        String          @unique
+  title       String
+  category    ProjectCategory
+  location    String
+  year        String
+  client      String
+  surface     String?
+  description String
+  challenge   String
+  result      String
+  image       String
+  imageAlt    String
+  gallery     String[]
+  featured    Boolean         @default(false)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+}
+
+model Article {
+  id        String   @id @default(cuid())
+  slug      String   @unique
+  title     String
+  excerpt   String
+  body      String[]
+  tag       String
+  image     String
+  imageAlt  String
+  published Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Service {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  title       String
+  short       String
+  description String
+  image       String
+  imageAlt    String
+  points      String[]
+  order       Int      @default(0)
+}
