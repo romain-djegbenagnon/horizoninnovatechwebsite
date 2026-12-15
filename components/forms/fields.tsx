@@ -1,4 +1,7 @@
-import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+"use client";
+
+import { useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { Eye, EyeOff } from "lucide-react";
 
 /* text-base (16 px) : évite le zoom automatique au focus sur iOS mobile. */
 export const inputClass =
@@ -30,6 +33,35 @@ export function Field({
 }
 
 export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
+  const [visible, setVisible] = useState(false);
+
+  /* Champs de mot de passe : œil pour afficher/masquer la saisie. */
+  if (props.type === "password") {
+    return (
+      <div className="relative">
+        <input
+          {...props}
+          type={visible ? "text" : "password"}
+          className={`${inputClass} pr-12 ${props.className ?? ""}`}
+        />
+        <button
+          type="button"
+          onClick={() => setVisible((v) => !v)}
+          aria-label={visible ? "Masquer le mot de passe" : "Afficher le mot de passe"}
+          aria-pressed={visible}
+          aria-controls={props.id}
+          className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-slate-400 transition hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]/40"
+        >
+          {visible ? (
+            <EyeOff className="h-5 w-5" aria-hidden />
+          ) : (
+            <Eye className="h-5 w-5" aria-hidden />
+          )}
+        </button>
+      </div>
+    );
+  }
+
   return <input {...props} className={`${inputClass} ${props.className ?? ""}`} />;
 }
 

@@ -11,12 +11,12 @@ import { getSocialLinks, type SocialUrls } from "./SocialIcons";
  * Le choix (« Tout accepter » / « Refuser ») est enregistré dans le cookie
  * `hi_cookie_consent` (180 jours) : la bannière ne réapparaît plus ensuite.
  * En revanche, fermer la bannière par la croix sans choisir n'enregistre
- * rien : elle réapparaît automatiquement 30 secondes plus tard.
+ * rien : elle réapparaît automatiquement 5 secondes plus tard.
  * Apparition et disparition sont animées en douceur (fondu + glissement).
  */
 const CONSENT_COOKIE = "hi_cookie_consent";
 const CONSENT_MAX_AGE_SECONDS = 60 * 60 * 24 * 180;
-const REAPPEAR_DELAY_MS = 30_000;
+const REAPPEAR_DELAY_MS = 5_000;
 const EXIT_ANIMATION_MS = 520;
 
 function hasConsentCookie(): boolean {
