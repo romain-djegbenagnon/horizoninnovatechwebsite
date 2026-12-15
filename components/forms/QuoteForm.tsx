@@ -45,6 +45,7 @@ export function QuoteForm({ phoneDisplay = SITE.phoneDisplay }: { phoneDisplay?:
       budget: String(form.get("budget") ?? ""),
       deadline: String(form.get("deadline") ?? "").trim(),
       description: String(form.get("description") ?? "").trim(),
+      website: String(form.get("website") ?? ""),
     };
 
     if (data.name.length < 2) return setState({ status: "error", message: "Merci d'indiquer votre nom complet." });
@@ -58,6 +59,24 @@ export function QuoteForm({ phoneDisplay = SITE.phoneDisplay }: { phoneDisplay?:
 
     setState({ status: "loading" });
     try {
+      // Pièces jointes (Phase D) : téléversement préalable, URLs jointes à la demande.
+      const files = form
+        .getAll("pieces")
+        .filter((f): f is File => f instanceof File && f.size > 0)
+        .slice(0, 5);
+      const attachments: string[] = [];
+      for (const file of files) {
+        const up = await fetch("/api/pieces-jointes", {
+          method: "POST",
+          headers: { "Content-Type": file.type || "application/octet-stream" },
+          body: file,
+        });
+        const uj = (await up.json().catch(() => ({}))) as { url?: string; error?: string };
+        if (!up.ok || !uj.url) throw new Error(uj.error ?? "L'envoi d'une pièce jointe a échoué.");
+        attachments.push(uj.url);
+      }
+      if (attachments.length > 0) Object.assign(data, { attachments });
+
       const res = await fetch("/api/devis", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -115,6 +134,15 @@ export function QuoteForm({ phoneDisplay = SITE.phoneDisplay }: { phoneDisplay?:
 
   return (
     <form onSubmit={onSubmit} noValidate className="space-y-6">
+      {/* Honeypot anti-spam (Phase C) : champ invisible, ignore par les humains. */}
+      <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" className="hidden" />
+      <Field
+        label="Pièces jointes (optionnel)"
+        htmlFor="q-files"
+        hint="Plans, photos du terrain ou du projet existant — JPG, PNG, WebP ou PDF, 5 Mo maximum par fichier (5 fichiers)."
+      >
+        <Input id="q-files" name="pieces" type="file" multiple accept="image/png,image/jpeg,image/webp,application/pdf" />
+      </Field>
       {state.status === "error" && (
         <div className="flex items-start gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-[15px] text-red-800" role="alert">
           <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />

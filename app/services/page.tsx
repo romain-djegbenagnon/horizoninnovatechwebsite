@@ -79,13 +79,22 @@ async function ServicesList({ searchParams }: { searchParams: SearchParams }) {
                     </li>
                   ))}
                 </ul>
-                <Link
-                  href="/devis"
-                  className="btn-shine mt-8 inline-flex items-center gap-2 rounded-lg bg-[var(--color-brand-600)] px-6 py-3.5 text-[15px] font-semibold text-white shadow-md transition hover:bg-[var(--color-brand-500)]"
-                >
-                  Demander un devis pour ce service
-                  <ArrowRight className="h-4 w-4" aria-hidden />
-                </Link>
+                <div className="mt-8 flex flex-wrap gap-3">
+                  <Link
+                    href="/devis"
+                    className="btn-shine inline-flex items-center gap-2 rounded-lg bg-[var(--color-brand-600)] px-6 py-3.5 text-[15px] font-semibold text-white shadow-md transition hover:bg-[var(--color-brand-500)]"
+                  >
+                    Demander un devis pour ce service
+                    <ArrowRight className="h-4 w-4" aria-hidden />
+                  </Link>
+                  <Link
+                    href={`/services/${s.slug}`}
+                    className="inline-flex items-center gap-2 rounded-lg bg-white px-6 py-3.5 text-[15px] font-semibold text-[var(--color-navy-900)] ring-1 ring-slate-200 transition hover:ring-[var(--color-brand-500)]"
+                  >
+                    Fiche détaillée
+                    <ArrowRight className="h-4 w-4" aria-hidden />
+                  </Link>
+                </div>
               </Reveal>
             </div>
           </section>

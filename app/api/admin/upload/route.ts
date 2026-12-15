@@ -1,24 +1,20 @@
 import { NextResponse } from "next/server";
 import { randomBytes } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
-import { verifySessionToken } from "@/lib/auth";
+import { getAdminSession } from "@/lib/admin-session";
+import { putImage } from "@/lib/storage";
 
 /**
- * Import d'images du tableau de bord.
+ * Import d'images du tableau de bord (Phase A — PLAN.md §A3).
  *
  * POST /api/admin/upload  (corps = fichier image binaire, Content-Type = type MIME)
  * -> { ok, url } où url est le chemin public sous /uploads/…
  *
- * Authentification : jeton de session signé (Bearer) ou mot de passe démo
- * historique (x-admin-password), comme /api/admin/content.
- * Le fichier est enregistré dans data/uploads/ avec un nom généré côté
- * serveur, et servi publiquement par la route /uploads/[filename] (les
- * fichiers ajoutés dans public/ après le build ne sont pas servis en
- * production). Seuls JPG, PNG, WebP, GIF et AVIF sont acceptés (5 Mo max).
+ * Authentification : session admin signée (cookie httpOnly ou Bearer).
+ * Stockage : Vercel Blob dès que BLOB_READ_WRITE_TOKEN est présent,
+ * sinon local (data/uploads) en dev — voir lib/storage.ts.
+ * Seuls JPG, PNG, WebP, GIF et AVIF sont acceptés (5 Mo max).
  */
 
-const UPLOAD_DIR = path.join(process.cwd(), "data", "uploads");
 const MAX_BYTES = 5 * 1024 * 1024;
 const ALLOWED_TYPES: Record<string, string> = {
   "image/jpeg": "jpg",
@@ -28,15 +24,9 @@ const ALLOWED_TYPES: Record<string, string> = {
   "image/avif": "avif",
 };
 
-function isAuthed(request: Request): boolean {
-  const bearer = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
-  if (verifySessionToken(bearer)) return true;
-  const expected = process.env.ADMIN_DEMO_PASSWORD ?? "horizon-admin";
-  return request.headers.get("x-admin-password") === expected;
-}
-
 export async function POST(request: Request) {
-  if (!isAuthed(request)) {
+  const session = await getAdminSession(request);
+  if (!session) {
     return NextResponse.json({ error: "Non autorisé (session admin requise)." }, { status: 401 });
   }
 
@@ -76,8 +66,6 @@ export async function POST(request: Request) {
   }
 
   const filename = `${Date.now()}-${randomBytes(6).toString("hex")}.${extension}`;
-  await mkdir(UPLOAD_DIR, { recursive: true });
-  await writeFile(path.join(UPLOAD_DIR, filename), Buffer.concat(chunks));
-
-  return NextResponse.json({ ok: true, url: `/uploads/${filename}` });
+  const { url } = await putImage(filename, Buffer.concat(chunks), contentType);
+  return NextResponse.json({ ok: true, url });
 }

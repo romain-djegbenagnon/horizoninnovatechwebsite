@@ -1,6 +1,6 @@
-// Horizon Innovatech — Schéma PostgreSQL (phase 2 : base de données)
-// Activation : renseigner DATABASE_URL (voir .env.example), puis
-//   npm i prisma @prisma/client && npx prisma migrate dev
+// Horizon Innovatech — Schéma PostgreSQL (Phase A — voir PLAN.md)
+// Prisma 7 : l'URL de connexion se déclare dans prisma.config.ts (migrate)
+// et via l'adapter @prisma/adapter-pg côté client (lib/prisma.ts).
 
 generator client {
   provider = "prisma-client-js"
@@ -8,7 +8,6 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
 }
 
 enum RequestStatus {
@@ -24,13 +23,16 @@ enum ProjectCategory {
 }
 
 model User {
-  id           String   @id @default(cuid())
-  name         String?
-  email        String   @unique
-  passwordHash String?
-  role         String   @default("ADMIN")
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id                String    @id @default(cuid())
+  name              String?
+  email             String    @unique
+  passwordHash      String?
+  resetTokenHash    String?
+  resetTokenExpires DateTime?
+  // Rôles applicatifs : "Administrateur" | "Éditeur" (aligné lib/admin-store.ts)
+  role              String    @default("Administrateur")
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 }
 
 model QuoteRequest {
@@ -38,12 +40,13 @@ model QuoteRequest {
   reference   String        @unique
   name        String
   phone       String
-  email          String?
+  email       String?
   projectType String
   location    String
   budget      String?
   deadline    String?
   description String
+  attachments String[]
   status      RequestStatus @default(NOUVELLE)
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
@@ -82,6 +85,7 @@ model Project {
   imageAlt    String
   gallery     String[]
   featured    Boolean         @default(false)
+  order       Int             @default(0)
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
 }
@@ -92,10 +96,11 @@ model Article {
   title     String
   excerpt   String
   body      String[]
+  date      String   @default("")
   tag       String
   image     String
   imageAlt  String
-  published Boolean  @default(true)
+  order     Int      @default(0)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
@@ -110,4 +115,80 @@ model Service {
   imageAlt    String
   points      String[]
   order       Int      @default(0)
+}
+
+model Testimonial {
+  id      String @id @default(cuid())
+  quote   String
+  author  String
+  context String
+  order   Int    @default(0)
+}
+
+/// Paramètres généraux du site (singleton id = "site", aligné SiteSettings).
+model SiteSettings {
+  id             String   @id @default("site")
+  siteName       String
+  tagline        String
+  phoneDisplay   String
+  whatsappNumber String
+  email          String
+  address        String
+  addressDetail  String
+  hours          String
+  latitude       Float
+  longitude      Float
+  facebookUrl    String
+  linkedinUrl    String
+  tiktokUrl      String
+  updatedAt      DateTime @updatedAt
+}
+
+/// FAQ publique éditable depuis le tableau de bord (Phase D).
+model Faq {
+  id       String @id @default(cuid())
+  question String
+  answer   String
+  order    Int    @default(0)
+}
+
+/// Abonnés newsletter en double opt-in (Phase D) : statut PENDING/CONFIRMED/UNSUBSCRIBED.
+model NewsletterSubscriber {
+  id          String    @id @default(cuid())
+  email       String    @unique
+  status      String    @default("PENDING")
+  tokenHash   String
+  tokenExpires DateTime?
+  confirmedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+/// Candidatures spontanées ou sur offre (Phase D).
+model Candidature {
+  id        String        @id @default(cuid())
+  reference String        @unique
+  name      String
+  phone     String
+  email     String?
+  jobSlug   String
+  jobTitle  String
+  message   String
+  cvUrl     String?
+  status    RequestStatus @default(NOUVELLE)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@index([status])
+}
+
+/// Corbeille du tableau de bord (item restaurable, sérialisé en JSON).
+model TrashEntry {
+  id        String   @id @default(cuid())
+  kind      String
+  label     String
+  slug      String
+  deletedAt String
+  item      Json
+  createdAt DateTime @default(now())
 }

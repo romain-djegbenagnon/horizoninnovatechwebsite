@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { Phone, Mail, MapPin, Clock, ArrowRight } from "lucide-react";
 import { cacheLife } from "next/cache";
-import { NAV_LINKS, SERVICES_PER_PAGE, SITE } from "@/lib/content";
+import { NAV_LINKS, SITE } from "@/lib/content";
+import { NewsletterForm } from "@/components/forms/NewsletterForm";
 import { readContent } from "@/lib/server-content";
 import { Logo } from "./Logo";
 import { getSocialLinks } from "./SocialIcons";
@@ -68,9 +69,9 @@ export async function Footer() {
           <nav aria-label="Pied de page — services">
             <h3 className="font-display text-sm font-bold uppercase tracking-[0.14em] text-white/90">Nos services</h3>
             <ul className="mt-5 space-y-3 text-[15px]">
-              {services.map((s, idx) => (
+              {services.map((s) => (
                 <li key={s.slug}>
-                  <Link href={`/services?page=${Math.floor(idx / SERVICES_PER_PAGE) + 1}#${s.slug}`} className="text-white/65 transition hover:text-[var(--color-brand-400)]">
+                  <Link href={`/services/${s.slug}`} className="text-white/65 transition hover:text-[var(--color-brand-400)]">
                     {s.title}
                   </Link>
                 </li>
@@ -79,7 +80,12 @@ export async function Footer() {
           </nav>
 
           <div>
-            <h3 className="font-display text-sm font-bold uppercase tracking-[0.14em] text-white/90">Contact</h3>
+            <h3 className="font-display text-sm font-bold uppercase tracking-[0.14em] text-white/90">Newsletter</h3>
+            <p className="mt-3 text-[15px] text-white/70">
+              Nos actualités et nouveaux chantiers, par e-mail. Confirmation requise, désinscription libre.
+            </p>
+            <NewsletterForm />
+            <h3 className="font-display mt-8 text-sm font-bold uppercase tracking-[0.14em] text-white/90">Contact</h3>
             <ul className="mt-5 space-y-4 text-[15px] text-white/70">
               <li className="flex gap-3">
                 <MapPin className="mt-0.5 h-5 w-5 shrink-0 text-[var(--color-brand-400)]" aria-hidden />
@@ -111,7 +117,13 @@ export async function Footer() {
       <div className="border-t border-white/10">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 px-4 py-6 text-sm text-white/50 sm:flex-row sm:px-6 lg:px-8">
           <p>© {year} Horizon Innovatech — Tous droits réservés.</p>
-          <p>Construction de bâtiments · Routes · Génie civil</p>
+          <nav aria-label="Liens légaux et informations" className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <Link href="/mentions-legales" className="transition hover:text-white">Mentions légales</Link>
+            <Link href="/confidentialite" className="transition hover:text-white">Confidentialité</Link>
+            <Link href="/faq" className="transition hover:text-white">FAQ</Link>
+            <Link href="/carrieres" className="transition hover:text-white">Carrières</Link>
+            <Link href="/suivi" className="transition hover:text-white">Suivi de devis</Link>
+          </nav>
         </div>
       </div>
     </footer>

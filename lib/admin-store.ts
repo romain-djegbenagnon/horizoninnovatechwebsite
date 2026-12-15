@@ -13,21 +13,30 @@
 import { useEffect, useSyncExternalStore } from "react";
 import {
   ARTICLES,
+  DEFAULT_FAQS,
   PROJECTS,
   SERVICES,
   SITE,
   TESTIMONIALS,
   type Article,
+  type Faq,
   type Project,
   type Service,
   type Testimonial,
 } from "./content";
-import type { ContactMessage, QuoteRequest } from "./requests";
+import type {
+  Candidature,
+  ContactMessage,
+  NewsletterSubscriberPublic,
+  QuoteRequest,
+} from "./requests";
 import type { ContentDB, RequestsDB } from "./server-content";
 
 export const ADMIN_CHANGE_EVENT = "hi-admin-change";
 export const ADMIN_SESSION_KEY = "hi_admin_session";
 export const ADMIN_PASSWORD_KEY = "hi_admin_pwd";
+/** Identité affichée (non secrète) : le jeton vit en cookie httpOnly côté serveur. */
+export const ADMIN_USER_KEY = "hi_admin_user";
 
 /** Clés historiques (conservées pour compatibilité des anciens imports). */
 export const ADMIN_KEYS = {
@@ -54,7 +63,7 @@ export type AdminUser = {
 /** Élément supprimé conservé dans la corbeille (restauration possible). */
 export type TrashEntry = {
   id: string;
-  kind: "services" | "projects" | "articles" | "testimonials";
+  kind: "services" | "projects" | "articles" | "testimonials" | "faqs";
   label: string;
   slug: string;
   deletedAt: string;
@@ -95,12 +104,17 @@ const DEFAULT_SETTINGS: SiteSettings = {
 
 const EMPTY_QUOTES: QuoteRequest[] = [];
 const EMPTY_MESSAGES: ContactMessage[] = [];
+const EMPTY_CANDIDATURES: Candidature[] = [];
+const EMPTY_NEWSLETTER: NewsletterSubscriberPublic[] = [];
 
 /* ------------------------------------------------------------------ */
 /* Cache client + chargement API                                       */
 /* ------------------------------------------------------------------ */
 
-type AdminDB = ContentDB & { requests: RequestsDB };
+type AdminDB = ContentDB & {
+  requests: RequestsDB;
+  newsletter: NewsletterSubscriberPublic[];
+};
 
 let dbCache: AdminDB | null = null;
 let loadPromise: Promise<void> | null = null;
@@ -119,15 +133,9 @@ export function notifyAdminStore() {
 }
 
 function adminHeaders(): Record<string, string> {
-  try {
-    const value = sessionStorage.getItem(ADMIN_PASSWORD_KEY) ?? "";
-    // Jeton de session signé (contient un ".") ou ancien mot de passe démo
-    return value.includes(".")
-      ? { Authorization: `Bearer ${value}` }
-      : { "x-admin-password": value };
-  } catch {
-    return {};
-  }
+  // Phase A : la session voyage en cookie httpOnly (fetch same-origin
+  // l'envoie automatiquement) ; aucun jeton n'est stocké côté client.
+  return {};
 }
 
 /** Recharge le contenu depuis le serveur (après inscription/création de compte). */
@@ -148,6 +156,7 @@ function ensureLoaded(): Promise<void> {
         try {
           sessionStorage.removeItem(ADMIN_SESSION_KEY);
           sessionStorage.removeItem(ADMIN_PASSWORD_KEY);
+          sessionStorage.removeItem(ADMIN_USER_KEY);
         } catch {
           /* ignore */
         }
@@ -155,8 +164,12 @@ function ensureLoaded(): Promise<void> {
         return;
       }
       if (!res.ok) return;
-      const json = (await res.json()) as { content: ContentDB; requests: RequestsDB };
-      dbCache = { ...json.content, requests: json.requests };
+      const json = (await res.json()) as {
+        content: ContentDB;
+        requests: RequestsDB;
+        newsletter?: NewsletterSubscriberPublic[];
+      };
+      dbCache = { ...json.content, requests: json.requests, newsletter: json.newsletter ?? [] };
       notifyAdminStore();
     } catch {
       /* hors-ligne : les valeurs par défaut restent affichées */
@@ -232,6 +245,14 @@ export function saveTestimonials(items: Testimonial[]) {
 }
 export const TESTIMONIAL_SEED = TESTIMONIALS;
 
+export function useFaqs(): Faq[] {
+  return useAdminDB()?.faqs ?? DEFAULT_FAQS;
+}
+export function saveFaqs(items: Faq[]) {
+  void putCollection("faqs", items);
+}
+export const FAQ_SEED = DEFAULT_FAQS;
+
 export function useUsers(): AdminUser[] {
   return useAdminDB()?.users ?? [];
 }
@@ -261,6 +282,12 @@ export function useQuoteRequests(): QuoteRequest[] {
 }
 export function useContactMessages(): ContactMessage[] {
   return useAdminDB()?.requests.messages ?? EMPTY_MESSAGES;
+}
+export function useCandidatures(): Candidature[] {
+  return useAdminDB()?.requests.candidatures ?? EMPTY_CANDIDATURES;
+}
+export function useNewsletterSubscribers(): NewsletterSubscriberPublic[] {
+  return useAdminDB()?.newsletter ?? EMPTY_NEWSLETTER;
 }
 
 export function setQuoteStatus(reference: string, status: QuoteRequest["status"]) {

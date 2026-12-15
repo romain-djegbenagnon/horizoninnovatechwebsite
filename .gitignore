@@ -39,6 +39,7 @@ yarn-error.log*
 
 # données runtime du tableau de bord (le contenu versionné est data/site-content.json)
 data/requests.json
+data/newsletter.json
 
 # images importées depuis le tableau de bord (runtime, voir /api/admin/upload)
 data/uploads/

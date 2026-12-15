@@ -3,12 +3,12 @@
 import { useState, type FormEvent } from "react";
 import { Info, Plus, Trash2, X } from "lucide-react";
 import { Field, Input, Select } from "@/components/forms/fields";
-import { ADMIN_PASSWORD_KEY, formatDateFr, reloadAdminDB, saveUsers, useUsers, type AdminUser } from "@/lib/admin-store";
+import { formatDateFr, reloadAdminDB, saveUsers, useUsers, type AdminUser } from "@/lib/admin-store";
 
 /**
- * Comptes utilisateurs de démonstration (phase frontend).
- * Phase 2 : ces comptes seront gérés par Auth.js + table `User` PostgreSQL,
- * avec mots de passe hachés et rôles vérifiés côté serveur.
+ * Comptes utilisateurs du tableau de bord (Phase A — PLAN.md §A2) :
+ * création réservée à un administrateur connecté (API /api/admin/auth),
+ * mots de passe hachés et rôles vérifiés côté serveur.
  */
 export function UsersManager() {
   const users = useUsers();
@@ -26,10 +26,7 @@ export function UsersManager() {
     if (password.length < 8) return setError("Mot de passe trop court (8 caractères minimum).");
 
     try {
-      const token = sessionStorage.getItem(ADMIN_PASSWORD_KEY) ?? "";
       const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (token.includes(".")) headers.Authorization = `Bearer ${token}`;
-      else headers["x-admin-password"] = token;
       const res = await fetch("/api/admin/auth", {
         method: "POST",
         headers,

@@ -1,43 +1,60 @@
 import { NextResponse } from "next/server";
-import { verifySessionToken } from "@/lib/auth";
-import { readContent, readRequests, setQuoteStatus, writeContent } from "@/lib/server-content";
+import { getAdminSession, isAdministrator } from "@/lib/admin-session";
+import { canWriteCollection } from "@/lib/rbac";
+import { validateCollection } from "@/lib/content-schemas";
+import { listNewsletterSubscribers, readContent, readRequests, setQuoteStatus, writeContent } from "@/lib/server-content";
 import type { ContentDB } from "@/lib/server-content";
+import type { AdminUser } from "@/lib/admin-store";
 
 /**
- * API du tableau de bord (phase démo).
+ * API du tableau de bord (Phase A — PLAN.md §A2).
  *
- * Authentification : en-tête `x-admin-password` comparé à la variable
- * ADMIN_DEMO_PASSWORD (défaut "horizon-admin", comme l'écran de connexion).
- * Phase 2 : remplacer par une vraie session Auth.js vérifiée côté serveur.
+ * Authentification : session signée (cookie httpOnly `hi_admin_sess` ou
+ * Bearer), revérifiée contre l'utilisateur courant. RBAC serveur :
+ * - lecture/écriture : tout compte connecté (Administrateur ou Éditeur) ;
+ * - collections `users`, `settings`, `trash` : Administrateur uniquement ;
+ * - les secrets des utilisateurs (hashes) ne sont renvoyés qu'aux admins.
  *
  * GET  -> { content, requests }
- * PUT  -> { collection: "services"|"projects"|"articles"|"testimonials"|"users"|"settings", value }
+ * PUT  -> { collection: "services"|"projects"|"articles"|"testimonials"|"users"|"settings"|"trash", value }
  * POST -> { action: "setQuoteStatus", reference, status }
  */
 
-const COLLECTIONS = ["services", "projects", "articles", "testimonials", "users", "settings", "trash"] as const;
+const COLLECTIONS = ["services", "projects", "articles", "testimonials", "faqs", "users", "settings", "trash"] as const;
 type Collection = (typeof COLLECTIONS)[number];
 
-function isAuthed(request: Request): boolean {
-  // Session signée (nouveau) ou mot de passe démo historique (compatibilité tests)
-  const bearer = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
-  if (verifySessionToken(bearer)) return true;
-  const expected = process.env.ADMIN_DEMO_PASSWORD ?? "horizon-admin";
-  return request.headers.get("x-admin-password") === expected;
-}
+/** RBAC par collection : voir lib/rbac.ts (Phase C, testé). */
 
 function unauthorized() {
-  return NextResponse.json({ error: "Non autorisé (mot de passe admin manquant ou invalide)." }, { status: 401 });
+  return NextResponse.json({ error: "Non autorisé (session admin requise)." }, { status: 401 });
+}
+
+function forbidden() {
+  return NextResponse.json({ error: "Réservé aux administrateurs." }, { status: 403 });
 }
 
 export async function GET(request: Request) {
-  if (!isAuthed(request)) return unauthorized();
+  const session = await getAdminSession(request);
+  if (!session) return unauthorized();
   const [content, requests] = await Promise.all([readContent(), readRequests()]);
-  return NextResponse.json({ content, requests });
+  // Liste newsletter (e-mails = données personnelles) : administrateurs uniquement.
+  const newsletter = isAdministrator(session.user) ? await listNewsletterSubscribers() : [];
+  // Les Éditeurs ne reçoivent jamais les hashes de mots de passe / de reset.
+  const users = isAdministrator(session.user)
+    ? content.users
+    : content.users.map((u) => ({
+        id: u.id,
+        name: u.name,
+        email: u.email,
+        role: u.role,
+        createdAt: u.createdAt,
+      }));
+  return NextResponse.json({ content: { ...content, users }, requests, newsletter });
 }
 
 export async function PUT(request: Request) {
-  if (!isAuthed(request)) return unauthorized();
+  const session = await getAdminSession(request);
+  if (!session) return unauthorized();
 
   let body: unknown;
   try {
@@ -52,26 +69,48 @@ export async function PUT(request: Request) {
   }
   const key = collection as Collection;
 
+  if (!canWriteCollection(session.user.role, key)) return forbidden();
+
+  // Phase C : validation par schéma Zod (lib/content-schemas.ts),
+  // unicité des slugs et des e-mails incluses — 422 propre si invalide.
+  const validation = validateCollection(key, value);
+  if (!validation.ok) {
+    return NextResponse.json(
+      { error: `Données invalides (${key}) : ${validation.issues.join(" ; ")}` },
+      { status: 422 },
+    );
+  }
+  const validated = validation.value;
+
   const db = await readContent();
+
+  // Les hashes ne sont pas renvoyés aux non-admins : ne jamais écraser un
+  // hash existant par undefined lors d'un PUT users.
+  let nextValue: unknown = validated;
+  if (key === "users" && Array.isArray(validated)) {
+    nextValue = (validated as AdminUser[]).map((u) => {
+      const existing = db.users.find((x) => x.id === u.id);
+      return {
+        ...u,
+        passwordHash: u.passwordHash ?? existing?.passwordHash,
+        resetTokenHash: u.resetTokenHash ?? existing?.resetTokenHash,
+        resetTokenExpires: u.resetTokenExpires ?? existing?.resetTokenExpires,
+      };
+    });
+  }
+
   const next: ContentDB =
     key === "settings"
-      ? { ...db, settings: value as ContentDB["settings"] }
-      : { ...db, [key]: value };
-
-  // Validation minimale : les collections doivent rester des tableaux (settings = objet)
-  if (key !== "settings" && !Array.isArray(value)) {
-    return NextResponse.json({ error: "La valeur doit être un tableau." }, { status: 422 });
-  }
-  if (key === "settings" && (typeof value !== "object" || value === null || Array.isArray(value))) {
-    return NextResponse.json({ error: "Les paramètres doivent être un objet." }, { status: 422 });
-  }
+      ? { ...db, settings: nextValue as ContentDB["settings"] }
+      : { ...db, [key]: nextValue };
 
   await writeContent(next);
   return NextResponse.json({ ok: true });
 }
 
 export async function POST(request: Request) {
-  if (!isAuthed(request)) return unauthorized();
+  const session = await getAdminSession(request);
+  if (!session) return unauthorized();
 
   let body: unknown;
   try {

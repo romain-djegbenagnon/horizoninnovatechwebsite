@@ -6,6 +6,7 @@ import { Field, Input } from "@/components/forms/fields";
 import {
   ADMIN_PASSWORD_KEY,
   ADMIN_SESSION_KEY,
+  ADMIN_USER_KEY,
   SETTINGS_SEED,
   notifyAdminStore,
   reloadAdminDB,
@@ -22,15 +23,13 @@ import {
  */
 type SessionInfo = { sub: string; email: string; role: string };
 
-/** Charge utile du jeton de session (affichage uniquement ; le serveur revérifie la signature). */
+/** Identité de session affichée (le serveur revérifie le cookie httpOnly). */
 function readSessionInfo(): SessionInfo | null {
   try {
-    const token = sessionStorage.getItem(ADMIN_PASSWORD_KEY) ?? "";
-    const [body] = token.split(".");
-    if (!body) return null;
-    const b64 = body.replace(/-/g, "+").replace(/_/g, "/");
-    const padded = b64.padEnd(Math.ceil(b64.length / 4) * 4, "=");
-    return JSON.parse(atob(padded)) as SessionInfo;
+    const raw = sessionStorage.getItem(ADMIN_USER_KEY) ?? "";
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { id: string; email: string; role: string };
+    return { sub: parsed.id, email: parsed.email, role: parsed.role };
   } catch {
     return null;
   }
@@ -90,16 +89,12 @@ export function SettingsManager() {
   }
 
   async function postAccountAuth(body: Record<string, unknown>) {
-    const token = sessionStorage.getItem(ADMIN_PASSWORD_KEY) ?? "";
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (token.includes(".")) headers.Authorization = `Bearer ${token}`;
-    else headers["x-admin-password"] = token;
     const res = await fetch("/api/admin/auth", {
       method: "POST",
-      headers,
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    const json = (await res.json().catch(() => ({}))) as { ok?: boolean; token?: string; error?: string };
+    const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
     return { res, json };
   }
 
@@ -113,7 +108,7 @@ export function SettingsManager() {
     try {
       const { res, json } = await postAccountAuth({ action: "change-password", currentPassword, newPassword });
       if (!res.ok || !json.ok) throw new Error(json.error ?? "Changement de mot de passe impossible.");
-      if (json.token) sessionStorage.setItem(ADMIN_PASSWORD_KEY, json.token);
+      // Le cookie de session est renouvelé par le serveur (Phase A).
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
@@ -141,6 +136,7 @@ export function SettingsManager() {
       if (!res.ok || !json.ok) throw new Error(json.error ?? "Suppression du compte impossible.");
       sessionStorage.removeItem(ADMIN_SESSION_KEY);
       sessionStorage.removeItem(ADMIN_PASSWORD_KEY);
+      sessionStorage.removeItem(ADMIN_USER_KEY);
       reloadAdminDB();
       notifyAdminStore();
     } catch (err) {

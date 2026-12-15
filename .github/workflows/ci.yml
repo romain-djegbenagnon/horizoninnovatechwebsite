@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Installer les dependances (postinstall = prisma generate)
+        run: bun install --frozen-lockfile
+      - name: Lint
+        run: bun run lint
+      - name: Tests unitaires (bun test)
+        run: bun test
+      # Le build genere les types Next (LayoutProps) dont tsc a besoin :
+      # typecheck apres build, pas avant.
+      - name: Build production (sans DATABASE_URL : repli JSON dev)
+        run: bun run build
+      - name: Typecheck
+        run: bun run typecheck

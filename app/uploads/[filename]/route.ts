@@ -1,15 +1,12 @@
 import { NextResponse } from "next/server";
-import { readFile } from "node:fs/promises";
-import path from "node:path";
+import { getImage } from "@/lib/storage";
 
 /**
  * Sert les images importées depuis le tableau de bord (/api/admin/upload),
- * stockées dans data/uploads/ avec un nom généré côté serveur.
+ * stockées via lib/storage.ts (local en dev, S3-compatible en production).
  * Indispensable en production : les fichiers ajoutés dans public/ après
  * le build ne sont pas servis par Next.js.
  */
-
-const UPLOAD_DIR = path.join(process.cwd(), "data", "uploads");
 
 const CONTENT_TYPES: Record<string, string> = {
   jpg: "image/jpeg",
@@ -34,16 +31,20 @@ export async function GET(_request: Request, { params }: { params: Promise<{ fil
     return new NextResponse("Not found", { status: 404 });
   }
 
-  try {
-    const data = await readFile(path.join(UPLOAD_DIR, filename));
-    return new NextResponse(new Uint8Array(data), {
-      headers: {
-        "Content-Type": contentType,
-        // Noms uniques (horodatage + aléatoire) : cache long sans risque.
-        "Cache-Control": "public, max-age=31536000, immutable",
-      },
-    });
-  } catch {
+  const image = await getImage(filename, contentType);
+  if (!image) {
     return new NextResponse("Not found", { status: 404 });
   }
+
+  // Copie dans un buffer propre : BodyInit exige un Uint8Array<ArrayBuffer>.
+  const body = new Uint8Array(image.body.byteLength);
+  body.set(image.body);
+
+  return new NextResponse(body, {
+    headers: {
+      "Content-Type": image.contentType,
+      // Noms uniques (horodatage + aléatoire) : cache long sans risque.
+      "Cache-Control": "public, max-age=31536000, immutable",
+    },
+  });
 }

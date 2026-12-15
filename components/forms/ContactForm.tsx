@@ -33,6 +33,7 @@ export function ContactForm() {
       email: String(form.get("email") ?? "").trim(),
       subject: String(form.get("subject") ?? SUBJECTS[0]),
       message: String(form.get("message") ?? "").trim(),
+      website: String(form.get("website") ?? ""),
     };
 
     if (data.name.length < 2) return setState({ status: "error", message: "Merci d'indiquer votre nom." });
@@ -90,6 +91,8 @@ export function ContactForm() {
 
   return (
     <form onSubmit={onSubmit} noValidate className="space-y-5">
+      {/* Honeypot anti-spam (Phase C) : champ invisible, ignore par les humains. */}
+      <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" className="hidden" />
       {state.status === "error" && (
         <div className="flex items-start gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-[15px] text-red-800" role="alert">
           <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />

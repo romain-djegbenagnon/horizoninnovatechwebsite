@@ -455,3 +455,63 @@ export const VALUES = [
     text: "Devis détaillés, prix justifiés et communication continue : vous savez exactement où va votre investissement.",
   },
 ] as const;
+
+/* ------------------------------------------------------------------ */
+/* Phase D : FAQ + offres d'emploi (contenu provisoire, voir PLAN.md B) */
+/* ------------------------------------------------------------------ */
+
+export type Faq = {
+  id: string;
+  question: string;
+  answer: string;
+};
+
+/** TODO (Phase B) : remplacer par les questions/réponses officielles. */
+export const DEFAULT_FAQS: Faq[] = [
+  {
+    id: "reponse-devis",
+    question: "Sous quel délai recevrai-je une réponse à ma demande de devis ?",
+    answer:
+      "Chaque demande envoyée via le formulaire Devis reçoit une référence de suivi immédiate. Un conseiller Horizon Innovatech vous recontacte sous 48 h ouvrées pour étudier votre projet et vous proposer une visite de site si nécessaire.",
+  },
+  {
+    id: "zones-intervention",
+    question: "Dans quelles zones intervenez-vous ?",
+    answer:
+      "Nous intervenons dans tout le Bénin, avec une présence renforcée sur Cotonou et ses environs (Abomey-Calavi, Ouidah, Atlantique, Glo-Djigbé). Pour les projets éloignés, contactez-nous : nous étudions chaque demande au cas par cas.",
+  },
+  {
+    id: "devis-gratuit",
+    question: "Le devis est-il gratuit ?",
+    answer:
+      "Oui, l'étude de votre projet et l'établissement d'un devis détaillé sont gratuits et sans engagement. Le devis précise les prestations, les matériaux et le planning envisagé, en toute transparence.",
+  },
+];
+
+export type JobOffer = {
+  slug: string;
+  title: string;
+  location: string;
+  type: string;
+  description: string;
+};
+
+/** TODO (Phase B) : remplacer par les offres officielles de l'entreprise. */
+export const JOBS: JobOffer[] = [
+  {
+    slug: "conducteur-de-travaux",
+    title: "Conducteur de travaux",
+    location: "Cotonou et chantiers au Bénin",
+    type: "CDI",
+    description:
+      "Pilotage de chantiers de bâtiments et de voirie : planification, coordination des équipes et des sous-traitants, suivi qualité et sécurité, relation client.",
+  },
+  {
+    slug: "macon-qualifie",
+    title: "Maçon qualifié",
+    location: "Cotonou et chantiers au Bénin",
+    type: "CDI / chantier",
+    description:
+      "Réalisation d'ouvrages en béton armé et maçonnerie sur nos chantiers de bâtiments et d'aménagements, dans le respect des plans et des règles de sécurité.",
+  },
+];

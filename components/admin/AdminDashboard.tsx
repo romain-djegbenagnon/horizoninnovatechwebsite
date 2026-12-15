@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import {
   ADMIN_PASSWORD_KEY,
+  ADMIN_USER_KEY,
   subscribeAdminStore,
   useArticles,
   useContactMessages,
@@ -42,6 +43,7 @@ import { TestimonialsManager } from "./TestimonialsManager";
 import { ContactsManager } from "./ContactsManager";
 import { UsersManager } from "./UsersManager";
 import { SettingsManager } from "./SettingsManager";
+import { FaqManager } from "./FaqManager";
 import { TrashManager } from "./TrashManager";
 
 /**
@@ -51,7 +53,7 @@ import { TrashManager } from "./TrashManager";
  *
  * Les données sont persistées côté serveur (data/site-content.json) via
  * l'API /api/admin/content et appliquées immédiatement au site public.
- * Le mot de passe démo sera remplacé par Auth.js en phase base de données.
+ * Authentification par cookie httpOnly (Phase A, PLAN.md §A2).
  */
 const SESSION_KEY = "hi_admin_session";
 
@@ -61,6 +63,7 @@ type SectionId =
   | "realisations"
   | "actualites"
   | "temoignages"
+  | "faq"
   | "contact"
   | "utilisateurs"
   | "parametres"
@@ -72,6 +75,7 @@ const SECTIONS: { id: SectionId; label: string; Icon: typeof LayoutDashboard }[]
   { id: "realisations", label: "Réalisations", Icon: HardHat },
   { id: "actualites", label: "Actualités", Icon: Newspaper },
   { id: "temoignages", label: "Témoignages", Icon: Quote },
+  { id: "faq", label: "FAQ", Icon: Info },
   { id: "contact", label: "Contact", Icon: MessagesSquare },
   { id: "utilisateurs", label: "Utilisateurs", Icon: Users },
   { id: "parametres", label: "Paramètres", Icon: SettingsIcon },
@@ -122,6 +126,12 @@ export function AdminDashboard() {
   function logout() {
     sessionStorage.removeItem(SESSION_KEY);
     sessionStorage.removeItem(ADMIN_PASSWORD_KEY);
+    sessionStorage.removeItem(ADMIN_USER_KEY);
+    void fetch("/api/admin/auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "logout" }),
+    }).catch(() => undefined);
     window.dispatchEvent(new Event("hi-admin-change"));
   }
 
@@ -290,6 +300,7 @@ export function AdminDashboard() {
           {section === "contact" && <ContactsManager />}
           {section === "utilisateurs" && <UsersManager />}
           {section === "parametres" && <SettingsManager />}
+          {section === "faq" && <FaqManager />}
           {section === "corbeille" && <TrashManager />}
         </main>
       </div>
@@ -363,16 +374,17 @@ function AuthCard() {
     });
     const json = (await res.json().catch(() => ({}))) as {
       ok?: boolean;
-      token?: string;
+      user?: { id: string; email: string; role: string };
       demoResetToken?: string;
       error?: string;
     };
     return { res, json };
   }
 
-  function startSession(token: string) {
+  function startSession(userJson: string) {
     sessionStorage.setItem(SESSION_KEY, "1");
-    sessionStorage.setItem(ADMIN_PASSWORD_KEY, token);
+    // Identité d'affichage uniquement : le jeton de session est en cookie httpOnly.
+    sessionStorage.setItem(ADMIN_USER_KEY, userJson);
     window.dispatchEvent(new Event("hi-admin-change"));
   }
 
@@ -388,8 +400,8 @@ function AuthCard() {
     setError("");
     try {
       const { res, json } = await postAuth({ action: "login", identifier, password });
-      if (!res.ok || !json.token) throw new Error(json.error ?? "Connexion impossible.");
-      startSession(json.token);
+      if (!res.ok || !json.user) throw new Error(json.error ?? "Connexion impossible.");
+      startSession(JSON.stringify(json.user));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Connexion impossible.");
     } finally {
@@ -404,8 +416,8 @@ function AuthCard() {
     setError("");
     try {
       const { res, json } = await postAuth({ action: "register", name, email, password });
-      if (!res.ok || !json.token) throw new Error(json.error ?? "Inscription impossible.");
-      startSession(json.token);
+      if (!res.ok || !json.user) throw new Error(json.error ?? "Inscription impossible.");
+      startSession(JSON.stringify(json.user));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Inscription impossible.");
     } finally {

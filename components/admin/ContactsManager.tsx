@@ -3,7 +3,14 @@
 import { useState } from "react";
 import { Download, Inbox } from "lucide-react";
 import type { QuoteRequest } from "@/lib/requests";
-import { setQuoteStatus, useContactMessages, useQuoteRequests } from "@/lib/admin-store";
+import {
+  setQuoteStatus,
+  useCandidatures,
+  useContactMessages,
+  useNewsletterSubscribers,
+  useQuoteRequests,
+} from "@/lib/admin-store";
+import { downloadCsv, toCsv } from "@/lib/csv";
 
 type Status = QuoteRequest["status"];
 
@@ -20,49 +27,98 @@ function fmtDate(iso: string) {
 export function ContactsManager() {
   const quotes = useQuoteRequests();
   const messages = useContactMessages();
-  const [tab, setTab] = useState<"devis" | "messages">("devis");
+  const candidatures = useCandidatures();
+  const newsletter = useNewsletterSubscribers();
+  const [tab, setTab] = useState<"devis" | "messages" | "candidatures" | "newsletter">("devis");
 
   function updateQuoteStatus(reference: string, status: Status) {
     setQuoteStatus(reference, status);
   }
 
-  function exportCsv() {
-    const rows = [
-      ["Référence", "Date", "Nom", "Téléphone", "E-mail", "Type de projet", "Lieu", "Budget", "Délai", "Statut", "Description"],
-      ...quotes.map((q) => [
-        q.reference, q.createdAt, q.name, q.phone, q.email ?? "", q.projectType,
-        q.location, q.budget ?? "", q.deadline ?? "", q.status,
-        q.description.replace(/"/g, '""'),
-      ]),
-    ];
-    const csv = rows.map((r) => r.map((c) => `"${c}"`).join(";")).join("\n");
-    const url = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "demandes-devis-horizon-innovatech.csv";
-    a.click();
-    URL.revokeObjectURL(url);
+  // Exports CSV (Phase D) via lib/csv.ts : échappement + anti-injection de formules.
+  function exportQuotesCsv() {
+    downloadCsv(
+      "demandes-devis-horizon-innovatech.csv",
+      toCsv(
+        ["Référence", "Date", "Nom", "Téléphone", "E-mail", "Type de projet", "Lieu", "Budget", "Délai", "Statut", "Description", "Pièces jointes"],
+        quotes.map((q) => [
+          q.reference, q.createdAt, q.name, q.phone, q.email ?? "", q.projectType,
+          q.location, q.budget ?? "", q.deadline ?? "", q.status, q.description,
+          (q.attachments ?? []).join(" "),
+        ]),
+      ),
+    );
   }
+
+  function exportMessagesCsv() {
+    downloadCsv(
+      "messages-contact-horizon-innovatech.csv",
+      toCsv(
+        ["Référence", "Date", "Nom", "Téléphone", "E-mail", "Objet", "Message"],
+        messages.map((m) => [m.reference, m.createdAt, m.name, m.phone, m.email ?? "", m.subject, m.message]),
+      ),
+    );
+  }
+
+  function exportCandidaturesCsv() {
+    downloadCsv(
+      "candidatures-horizon-innovatech.csv",
+      toCsv(
+        ["Référence", "Date", "Nom", "Téléphone", "E-mail", "Offre", "Statut", "Message", "CV"],
+        candidatures.map((c) => [
+          c.reference, c.createdAt, c.name, c.phone, c.email ?? "", c.jobTitle, c.status, c.message, c.cvUrl ?? "",
+        ]),
+      ),
+    );
+  }
+
+  function exportNewsletterCsv() {
+    downloadCsv(
+      "newsletter-horizon-innovatech.csv",
+      toCsv(
+        ["E-mail", "Statut", "Inscrit le", "Confirmé le"],
+        newsletter.map((n) => [n.email, n.status, n.createdAt, n.confirmedAt ?? ""]),
+      ),
+    );
+  }
+
+  function exportActiveCsv() {
+    if (tab === "devis") exportQuotesCsv();
+    else if (tab === "messages") exportMessagesCsv();
+    else if (tab === "candidatures") exportCandidaturesCsv();
+    else exportNewsletterCsv();
+  }
+
+  const currentCount =
+    tab === "devis"
+      ? quotes.length
+      : tab === "messages"
+        ? messages.length
+        : tab === "candidatures"
+          ? candidatures.length
+          : newsletter.length;
+  const tabLabel =
+    tab === "devis" ? "les devis" : tab === "messages" ? "les messages" : tab === "candidatures" ? "les candidatures" : "la newsletter";
 
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="font-display text-2xl font-extrabold text-[var(--color-navy-900)]">
-          Contact <span className="text-base font-semibold text-slate-400">({quotes.length + messages.length} demande{messages.length + quotes.length > 1 ? "s" : ""})</span>
+          Contact <span className="text-base font-semibold text-slate-400">({quotes.length + messages.length + candidatures.length} demande{quotes.length + messages.length + candidatures.length > 1 ? "s" : ""})</span>
         </h2>
-        {tab === "devis" && quotes.length > 0 && (
+        {currentCount > 0 && (
           <button
             type="button"
-            onClick={exportCsv}
+            onClick={exportActiveCsv}
             className="btn-shine inline-flex items-center gap-2 rounded-lg bg-[var(--color-brand-600)] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[var(--color-brand-500)]"
           >
-            <Download className="h-4 w-4" aria-hidden /> Exporter les devis (CSV)
+            <Download className="h-4 w-4" aria-hidden /> Exporter {tabLabel} (CSV)
           </button>
         )}
       </div>
 
       <div className="mt-6 flex flex-wrap gap-2" role="tablist" aria-label="Choisir la liste">
-        {(["devis", "messages"] as const).map((t) => (
+        {(["devis", "messages", "candidatures", "newsletter"] as const).map((t) => (
           <button
             key={t}
             type="button"
@@ -75,7 +131,12 @@ export function ContactsManager() {
                 : "bg-white text-[var(--color-navy-900)] ring-1 ring-slate-200 hover:ring-[var(--color-brand-500)]"
             }`}
           >
-            {t === "devis" ? `Demandes de devis (${quotes.length})` : `Messages (${messages.length})`}
+            {{
+              devis: `Demandes de devis (${quotes.length})`,
+              messages: `Messages (${messages.length})`,
+              candidatures: `Candidatures (${candidatures.length})`,
+              newsletter: `Newsletter (${newsletter.length})`,
+            }[t]}
           </button>
         ))}
       </div>
@@ -111,6 +172,16 @@ export function ContactsManager() {
                         {q.projectType}
                         <span className="mt-1 line-clamp-2 block text-sm text-slate-500">{q.description}</span>
                         {q.budget && <span className="mt-0.5 block text-sm text-slate-400">Budget : {q.budget}</span>}
+                        {!!q.attachments?.length && (
+                          <span className="mt-1 block text-sm">
+                            <span className="text-slate-400">Pièces jointes : </span>
+                            {(q.attachments ?? []).map((a, i) => (
+                              <a key={a} href={a} target="_blank" rel="noopener noreferrer" className="font-medium text-[var(--color-brand-600)] hover:underline">
+                                {i + 1}{i < (q.attachments?.length ?? 0) - 1 ? ", " : ""}
+                              </a>
+                            ))}
+                          </span>
+                        )}
                       </td>
                       <td className="px-5 py-4 text-slate-700">{q.location}</td>
                       <td className="whitespace-nowrap px-5 py-4 text-slate-600">{fmtDate(q.createdAt)}</td>
@@ -155,6 +226,16 @@ export function ContactsManager() {
                       {q.budget ? ` · Budget : ${q.budget}` : ""}
                       {q.deadline ? ` · Délai : ${q.deadline}` : ""}
                     </p>
+                    {!!q.attachments?.length && (
+                      <p className="mt-1 text-sm">
+                        <span className="text-slate-400">Pièces jointes : </span>
+                        {(q.attachments ?? []).map((a, i) => (
+                          <a key={a} href={a} target="_blank" rel="noopener noreferrer" className="font-medium text-[var(--color-brand-600)] hover:underline">
+                            {i + 1}{i < (q.attachments?.length ?? 0) - 1 ? ", " : ""}
+                          </a>
+                        ))}
+                      </p>
+                    )}
                   </div>
                   <select
                     aria-label={`Statut de ${q.reference}`}
@@ -171,7 +252,8 @@ export function ContactsManager() {
             </div>
             </>
           )
-        ) : messages.length === 0 ? (
+        ) : tab === "messages" ? (
+          messages.length === 0 ? (
           <EmptyState text="Aucun message pour le moment. Les messages envoyés depuis la page Contact apparaîtront ici." />
         ) : (
           <div className="divide-y divide-slate-100">
@@ -186,6 +268,55 @@ export function ContactsManager() {
                   {m.name} <span className="font-normal text-slate-500">· {m.phone}{m.email ? ` · ${m.email}` : ""}</span>
                 </p>
                 <p className="mt-2 text-[15px] leading-relaxed text-slate-600">{m.message}</p>
+              </div>
+            ))}
+          </div>
+          )
+        ) : tab === "candidatures" ? (
+          candidatures.length === 0 ? (
+            <EmptyState text="Aucune candidature pour le moment. Les candidatures envoyées depuis la page Carrières apparaîtront ici." />
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {candidatures.map((c) => (
+                <div key={c.reference} className="p-6">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="font-mono text-sm font-bold text-[var(--color-navy-900)]">{c.reference}</span>
+                    <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">{c.jobTitle}</span>
+                    <span className="text-sm text-slate-400">{fmtDate(c.createdAt)}</span>
+                  </div>
+                  <p className="mt-3 font-semibold text-[var(--color-navy-900)]">
+                    {c.name} <span className="font-normal text-slate-500">· {c.phone}{c.email ? ` · ${c.email}` : ""}</span>
+                  </p>
+                  <p className="mt-2 text-[15px] leading-relaxed text-slate-600">{c.message}</p>
+                  {c.cvUrl && (
+                    <p className="mt-2 text-sm">
+                      <a href={c.cvUrl} target="_blank" rel="noopener noreferrer" className="font-medium text-[var(--color-brand-600)] hover:underline">
+                        Voir le CV joint
+                      </a>
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )
+        ) : newsletter.length === 0 ? (
+          <EmptyState text="Aucun abonné newsletter pour le moment. (Liste visible par les administrateurs uniquement.)" />
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {newsletter.map((n) => (
+              <div key={n.email} className="flex flex-wrap items-center gap-3 p-6">
+                <span className="font-medium text-[var(--color-navy-900)]">{n.email}</span>
+                <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
+                  {{
+                    pending: "En attente de confirmation",
+                    confirmed: "Confirmé",
+                    unsubscribed: "Désinscrit",
+                  }[n.status]}
+                </span>
+                <span className="text-sm text-slate-400">
+                  Inscrit le {fmtDate(n.createdAt)}
+                  {n.confirmedAt ? ` · Confirmé le ${fmtDate(n.confirmedAt)}` : ""}
+                </span>
               </div>
             ))}
           </div>

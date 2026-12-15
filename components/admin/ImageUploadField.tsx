@@ -3,7 +3,6 @@
 import { useRef, useState } from "react";
 import { ImagePlus, Loader2, Trash2 } from "lucide-react";
 import { Field, Input } from "@/components/forms/fields";
-import { ADMIN_PASSWORD_KEY } from "@/lib/admin-store";
 
 const MAX_BYTES = 5 * 1024 * 1024;
 
@@ -43,10 +42,7 @@ export function ImageUploadField({
     }
     setUploading(true);
     try {
-      const token = sessionStorage.getItem(ADMIN_PASSWORD_KEY) ?? "";
       const headers: Record<string, string> = { "Content-Type": file.type || "application/octet-stream" };
-      if (token.includes(".")) headers.Authorization = `Bearer ${token}`;
-      else headers["x-admin-password"] = token;
       const res = await fetch("/api/admin/upload", { method: "POST", headers, body: file });
       const json = (await res.json().catch(() => ({}))) as { ok?: boolean; url?: string; error?: string };
       if (!res.ok || !json.ok || !json.url) throw new Error(json.error ?? "Import de l'image impossible.");

@@ -1,31 +1,52 @@
 /**
- * Magasin de contenu côté serveur (phase « dashboard réel »).
+ * Magasin de contenu côté serveur (Phase A — PLAN.md §A1).
  *
- * Source de vérité du site public : `data/site-content.json`
- * (services, réalisations, actualités, utilisateurs, paramètres),
- * modifiable via le tableau de bord (/admin -> API /api/admin/content).
- * Les demandes de devis/messages sont conservées dans
- * `data/requests.json` (généré au runtime, non versionné).
+ * Deux drivers, mêmes formes de données et mêmes signatures publiques :
+ * - PostgreSQL via Prisma dès que DATABASE_URL est défini (production) :
+ *   source de vérité, écritures transactionnelles.
+ * - Fichiers JSON `data/site-content.json` / `data/requests.json` en repli
+ *   de développement local uniquement (le disque serverless est éphémère).
  *
- * Phase 2 : remplacer ces lectures/écritures fichier par Prisma +
- * PostgreSQL — les formes de données sont déjà alignées sur
- * `prisma/schema.prisma`. Noter que sur un hébergeur serverless
- * (Vercel), le système de fichiers n'est pas persistant en écriture :
- * la migration vers PostgreSQL sera alors indispensable.
+ * Base PostgreSQL vide → contenu seedé depuis `lib/content.ts` à la lecture.
+ * Les demandes de devis/messages ne sont jamais perdues en silence : toute
+ * erreur du driver configuré est propagée à l'appelant (routes en 503).
  */
+import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { cacheLife, cacheTag, revalidatePath, revalidateTag } from "next/cache";
-import { ARTICLES, PROJECTS, SERVICES, SITE, TESTIMONIALS, type Article, type Project, type Service, type Testimonial } from "./content";
+import {
+  ARTICLES,
+  DEFAULT_FAQS,
+  PROJECTS,
+  SERVICES,
+  SITE,
+  TESTIMONIALS,
+  type Article,
+  type Faq,
+  type Project,
+  type ProjectCategory,
+  type Service,
+  type Testimonial,
+} from "./content";
 import type { AdminUser, SiteSettings, TrashEntry } from "./admin-store";
 import { hashPassword } from "./auth";
-import type { ContactMessage, QuoteRequest } from "./requests";
+import { getPrisma, hasDatabase } from "./prisma";
+import type {
+  Candidature,
+  ContactMessage,
+  NewsletterStatus,
+  NewsletterSubscriberPublic,
+  QuoteRequest,
+} from "./requests";
+import type { Prisma } from "@prisma/client";
 
 export type ContentDB = {
   services: Service[];
   projects: Project[];
   articles: Article[];
   testimonials: Testimonial[];
+  faqs: Faq[];
   users: AdminUser[];
   settings: SiteSettings;
   trash: TrashEntry[];
@@ -34,11 +55,13 @@ export type ContentDB = {
 export type RequestsDB = {
   quotes: QuoteRequest[];
   messages: ContactMessage[];
+  candidatures: Candidature[];
 };
 
 const DATA_DIR = path.join(process.cwd(), "data");
 const CONTENT_FILE = path.join(DATA_DIR, "site-content.json");
 const REQUESTS_FILE = path.join(DATA_DIR, "requests.json");
+const NEWSLETTER_FILE = path.join(DATA_DIR, "newsletter.json");
 
 const SEED_SETTINGS: SiteSettings = {
   siteName: SITE.name,
@@ -61,6 +84,7 @@ const SEED_DB: ContentDB = {
   projects: PROJECTS,
   articles: ARTICLES,
   testimonials: TESTIMONIALS,
+  faqs: DEFAULT_FAQS,
   users: [
     {
       id: "user-admin",
@@ -68,7 +92,8 @@ const SEED_DB: ContentDB = {
       email: "admin@horizoninnovatech.com",
       role: "Administrateur",
       createdAt: "2026-01-01",
-      // Mot de passe démo seedé : "horizon-admin" (haché, jamais en clair)
+      // Mot de passe démo seedé : "horizon-admin" (haché, jamais en clair).
+      // À changer dès la première connexion en production.
       passwordHash: hashPassword("horizon-admin"),
     },
   ],
@@ -76,12 +101,49 @@ const SEED_DB: ContentDB = {
   trash: [],
 };
 
-const SEED_REQUESTS: RequestsDB = { quotes: [], messages: [] };
+const SEED_REQUESTS: RequestsDB = { quotes: [], messages: [], candidatures: [] };
 
 let requestsCache: RequestsDB | null = null;
+let jsonFallbackWarned = false;
+
+function warnJsonFallback(): void {
+  if (jsonFallbackWarned) return;
+  jsonFallbackWarned = true;
+  console.warn(
+    "[server-content] DATABASE_URL absent : repli fichiers JSON (dev local uniquement, voir PLAN.md Phase A).",
+  );
+}
 
 /* ------------------------------------------------------------------ */
-/* Contenu du site                                                     */
+/* Mappings applicatif (FR) <-> Prisma (EN)                            */
+/* ------------------------------------------------------------------ */
+
+const CATEGORY_TO_DB = {
+  batiments: "BATIMENTS",
+  routes: "ROUTES",
+  "genie-civil": "GENIE_CIVIL",
+} as const satisfies Record<ProjectCategory, string>;
+
+const CATEGORY_FROM_DB: Record<string, ProjectCategory> = {
+  BATIMENTS: "batiments",
+  ROUTES: "routes",
+  GENIE_CIVIL: "genie-civil",
+};
+
+const STATUS_TO_DB = {
+  Nouvelle: "NOUVELLE",
+  "En cours": "EN_COURS",
+  Traitée: "TRAITEE",
+} as const satisfies Record<QuoteRequest["status"], string>;
+
+const STATUS_FROM_DB: Record<string, QuoteRequest["status"]> = {
+  NOUVELLE: "Nouvelle",
+  EN_COURS: "En cours",
+  TRAITEE: "Traitée",
+};
+
+/* ------------------------------------------------------------------ */
+/* Contenu du site — driver fichiers JSON (dev local)                  */
 /* ------------------------------------------------------------------ */
 
 /**
@@ -99,8 +161,14 @@ async function loadContentFromFile(): Promise<ContentDB> {
       services: Array.isArray(parsed.services) ? parsed.services : SEED_DB.services,
       projects: Array.isArray(parsed.projects) ? parsed.projects : SEED_DB.projects,
       articles: Array.isArray(parsed.articles) ? parsed.articles : SEED_DB.articles,
-      testimonials: Array.isArray(parsed.testimonials) ? parsed.testimonials : SEED_DB.testimonials,
-      users: Array.isArray(parsed.users) && parsed.users.length > 0 ? parsed.users : SEED_DB.users,
+      testimonials: Array.isArray(parsed.testimonials)
+        ? parsed.testimonials
+        : SEED_DB.testimonials,
+      faqs: Array.isArray(parsed.faqs) ? parsed.faqs : SEED_DB.faqs,
+      users:
+        Array.isArray(parsed.users) && parsed.users.length > 0
+          ? parsed.users
+          : SEED_DB.users,
       settings: { ...SEED_SETTINGS, ...(parsed.settings ?? {}) },
       trash: Array.isArray(parsed.trash) ? parsed.trash : [],
     };
@@ -109,17 +177,229 @@ async function loadContentFromFile(): Promise<ContentDB> {
   }
 }
 
-export async function readContent(): Promise<ContentDB> {
-  return loadContentFromFile();
-}
-
 async function writeContentFile(db: ContentDB): Promise<void> {
   await mkdir(DATA_DIR, { recursive: true });
   await writeFile(CONTENT_FILE, JSON.stringify(db, null, 2) + "\n", "utf8");
 }
 
+/* ------------------------------------------------------------------ */
+/* Contenu du site — driver PostgreSQL/Prisma (production)             */
+/* ------------------------------------------------------------------ */
+
+async function loadContentFromDb(): Promise<ContentDB> {
+  "use cache";
+  cacheTag("site-content");
+  cacheLife("hours");
+  const prisma = getPrisma();
+  if (!prisma) return SEED_DB;
+
+  const [services, projects, articles, testimonials, faqs, users, settingsRow, trash] =
+    await Promise.all([
+      prisma.service.findMany({ orderBy: { order: "asc" } }),
+      prisma.project.findMany({ orderBy: { order: "asc" } }),
+      prisma.article.findMany({ orderBy: { order: "asc" } }),
+      prisma.testimonial.findMany({ orderBy: { order: "asc" } }),
+      prisma.faq.findMany({ orderBy: { order: "asc" } }),
+      prisma.user.findMany({ orderBy: { createdAt: "asc" } }),
+      prisma.siteSettings.findUnique({ where: { id: "site" } }),
+      prisma.trashEntry.findMany({ orderBy: { createdAt: "asc" } }),
+    ]);
+
+  // Base fraîchement migrée : servir le seed (persisté au premier writeContent).
+  if (
+    services.length === 0 &&
+    projects.length === 0 &&
+    articles.length === 0 &&
+    users.length === 0
+  ) {
+    return JSON.parse(JSON.stringify(SEED_DB)) as ContentDB;
+  }
+
+  return {
+    services: services.map((s) => ({
+      slug: s.slug,
+      title: s.title,
+      short: s.short,
+      description: s.description,
+      image: s.image,
+      imageAlt: s.imageAlt,
+      points: s.points,
+    })),
+    projects: projects.map((p) => ({
+      slug: p.slug,
+      title: p.title,
+      category: CATEGORY_FROM_DB[p.category] ?? "batiments",
+      location: p.location,
+      year: p.year,
+      client: p.client,
+      ...(p.surface ? { surface: p.surface } : {}),
+      description: p.description,
+      challenge: p.challenge,
+      result: p.result,
+      image: p.image,
+      imageAlt: p.imageAlt,
+      gallery: p.gallery,
+      ...(p.featured ? { featured: true } : {}),
+    })),
+    articles: articles.map((a) => ({
+      slug: a.slug,
+      title: a.title,
+      excerpt: a.excerpt,
+      body: a.body,
+      date: a.date,
+      tag: a.tag,
+      image: a.image,
+      imageAlt: a.imageAlt,
+    })),
+    testimonials: testimonials.map((t) => ({
+      id: t.id,
+      quote: t.quote,
+      author: t.author,
+      context: t.context,
+    })),
+    faqs: faqs.map((f) => ({ id: f.id, question: f.question, answer: f.answer })),
+    users: users.map((u) => ({
+      id: u.id,
+      name: u.name ?? "",
+      email: u.email,
+      role: (u.role === "Éditeur" ? "Éditeur" : "Administrateur") as AdminUser["role"],
+      createdAt: u.createdAt.toISOString().slice(0, 10),
+      ...(u.passwordHash ? { passwordHash: u.passwordHash } : {}),
+      ...(u.resetTokenHash ? { resetTokenHash: u.resetTokenHash } : {}),
+      ...(u.resetTokenExpires
+        ? { resetTokenExpires: u.resetTokenExpires.toISOString() }
+        : {}),
+    })),
+    settings: settingsRow
+      ? {
+          siteName: settingsRow.siteName,
+          tagline: settingsRow.tagline,
+          phoneDisplay: settingsRow.phoneDisplay,
+          whatsappNumber: settingsRow.whatsappNumber,
+          email: settingsRow.email,
+          address: settingsRow.address,
+          addressDetail: settingsRow.addressDetail,
+          hours: settingsRow.hours,
+          latitude: settingsRow.latitude,
+          longitude: settingsRow.longitude,
+          facebookUrl: settingsRow.facebookUrl,
+          linkedinUrl: settingsRow.linkedinUrl,
+          tiktokUrl: settingsRow.tiktokUrl,
+        }
+      : SEED_SETTINGS,
+    trash: trash.map((t) => ({
+      id: t.id,
+      kind: t.kind as TrashEntry["kind"],
+      label: t.label,
+      slug: t.slug,
+      deletedAt: t.deletedAt,
+      item: t.item,
+    })),
+  };
+}
+
+async function writeContentToDb(db: ContentDB): Promise<void> {
+  const prisma = getPrisma();
+  if (!prisma) throw new Error("Base de données non configurée (DATABASE_URL).");
+
+  await prisma.$transaction([
+    prisma.service.deleteMany(),
+    prisma.project.deleteMany(),
+    prisma.article.deleteMany(),
+    prisma.testimonial.deleteMany(),
+    prisma.faq.deleteMany(),
+    prisma.user.deleteMany(),
+    prisma.trashEntry.deleteMany(),
+    prisma.service.createMany({
+      data: db.services.map((s, order) => ({ ...s, order })),
+    }),
+    prisma.project.createMany({
+      data: db.projects.map((p, order) => ({
+        slug: p.slug,
+        title: p.title,
+        category: CATEGORY_TO_DB[p.category],
+        location: p.location,
+        year: p.year,
+        client: p.client,
+        surface: p.surface ?? null,
+        description: p.description,
+        challenge: p.challenge,
+        result: p.result,
+        image: p.image,
+        imageAlt: p.imageAlt,
+        gallery: p.gallery,
+        featured: p.featured ?? false,
+        order,
+      })),
+    }),
+    prisma.article.createMany({
+      data: db.articles.map((a, order) => ({ ...a, order })),
+    }),
+    prisma.testimonial.createMany({
+      data: db.testimonials.map((t, order) => ({
+        id: t.id,
+        quote: t.quote,
+        author: t.author,
+        context: t.context,
+        order,
+      })),
+    }),
+    prisma.faq.createMany({
+      data: db.faqs.map((f, order) => ({
+        id: f.id,
+        question: f.question,
+        answer: f.answer,
+        order,
+      })),
+    }),
+    prisma.user.createMany({
+      data: db.users.map((u) => ({
+        id: u.id,
+        name: u.name,
+        email: u.email,
+        role: u.role,
+        passwordHash: u.passwordHash ?? null,
+        resetTokenHash: u.resetTokenHash ?? null,
+        resetTokenExpires: u.resetTokenExpires
+          ? new Date(u.resetTokenExpires)
+          : null,
+      })),
+    }),
+    prisma.trashEntry.createMany({
+      data: db.trash.map((t) => ({
+        id: t.id,
+        kind: t.kind,
+        label: t.label,
+        slug: t.slug,
+        deletedAt: t.deletedAt,
+        item: t.item as Prisma.InputJsonValue,
+      })),
+    }),
+    prisma.siteSettings.upsert({
+      where: { id: "site" },
+      create: { id: "site", ...db.settings },
+      update: { ...db.settings },
+    }),
+  ]);
+}
+
+/* ------------------------------------------------------------------ */
+/* Accès contenu (driver auto : PostgreSQL si configuré, sinon JSON)   */
+/* ------------------------------------------------------------------ */
+
+export async function readContent(): Promise<ContentDB> {
+  if (hasDatabase()) return loadContentFromDb();
+  warnJsonFallback();
+  return loadContentFromFile();
+}
+
 export async function writeContent(db: ContentDB): Promise<void> {
-  await writeContentFile(db);
+  if (hasDatabase()) {
+    await writeContentToDb(db);
+  } else {
+    warnJsonFallback();
+    await writeContentFile(db);
+  }
   // Invalide le cache de lecture et régénère le site public immédiatement
   revalidateTag("site-content", "max");
   revalidatePath("/", "layout");
@@ -130,6 +410,54 @@ export async function writeContent(db: ContentDB): Promise<void> {
 /* ------------------------------------------------------------------ */
 
 export async function readRequests(): Promise<RequestsDB> {
+  const prisma = getPrisma();
+  if (prisma) {
+    const [quotes, messages, candidatures] = await Promise.all([
+      prisma.quoteRequest.findMany({ orderBy: { createdAt: "desc" } }),
+      prisma.contactMessage.findMany({ orderBy: { createdAt: "desc" } }),
+      prisma.candidature.findMany({ orderBy: { createdAt: "desc" } }),
+    ]);
+    return {
+      quotes: quotes.map((q) => ({
+        reference: q.reference,
+        createdAt: q.createdAt.toISOString(),
+        name: q.name,
+        phone: q.phone,
+        ...(q.email ? { email: q.email } : {}),
+        projectType: q.projectType,
+        location: q.location,
+        ...(q.budget ? { budget: q.budget } : {}),
+        ...(q.deadline ? { deadline: q.deadline } : {}),
+        description: q.description,
+        ...(q.attachments.length > 0 ? { attachments: q.attachments } : {}),
+        status: STATUS_FROM_DB[q.status] ?? "Nouvelle",
+      })),
+      messages: messages.map((m) => ({
+        reference: m.reference,
+        createdAt: m.createdAt.toISOString(),
+        name: m.name,
+        phone: m.phone,
+        ...(m.email ? { email: m.email } : {}),
+        subject: m.subject,
+        message: m.message,
+        status: STATUS_FROM_DB[m.status] ?? "Nouvelle",
+      })),
+      candidatures: candidatures.map((c) => ({
+        reference: c.reference,
+        createdAt: c.createdAt.toISOString(),
+        name: c.name,
+        phone: c.phone,
+        ...(c.email ? { email: c.email } : {}),
+        jobSlug: c.jobSlug,
+        jobTitle: c.jobTitle,
+        message: c.message,
+        ...(c.cvUrl ? { cvUrl: c.cvUrl } : {}),
+        status: STATUS_FROM_DB[c.status] ?? "Nouvelle",
+      })),
+    };
+  }
+
+  warnJsonFallback();
   if (requestsCache) return requestsCache;
   try {
     const raw = await readFile(REQUESTS_FILE, "utf8");
@@ -137,6 +465,7 @@ export async function readRequests(): Promise<RequestsDB> {
     requestsCache = {
       quotes: Array.isArray(parsed.quotes) ? parsed.quotes : [],
       messages: Array.isArray(parsed.messages) ? parsed.messages : [],
+      candidatures: Array.isArray(parsed.candidatures) ? parsed.candidatures : [],
     };
   } catch {
     requestsCache = SEED_REQUESTS;
@@ -150,6 +479,26 @@ async function writeRequestsFile(db: RequestsDB): Promise<void> {
 }
 
 export async function appendQuote(quote: QuoteRequest): Promise<void> {
+  const prisma = getPrisma();
+  if (prisma) {
+    await prisma.quoteRequest.create({
+      data: {
+        reference: quote.reference,
+        name: quote.name,
+        phone: quote.phone,
+        email: quote.email ?? null,
+        projectType: quote.projectType,
+        location: quote.location,
+        budget: quote.budget ?? null,
+        deadline: quote.deadline ?? null,
+        description: quote.description,
+        attachments: quote.attachments ?? [],
+        status: STATUS_TO_DB[quote.status],
+        createdAt: new Date(quote.createdAt),
+      },
+    });
+    return;
+  }
   const db = await readRequests();
   const next: RequestsDB = { ...db, quotes: [quote, ...db.quotes] };
   requestsCache = next;
@@ -157,13 +506,40 @@ export async function appendQuote(quote: QuoteRequest): Promise<void> {
 }
 
 export async function appendMessage(message: ContactMessage): Promise<void> {
+  const prisma = getPrisma();
+  if (prisma) {
+    await prisma.contactMessage.create({
+      data: {
+        reference: message.reference,
+        name: message.name,
+        phone: message.phone,
+        email: message.email ?? null,
+        subject: message.subject,
+        message: message.message,
+        status: STATUS_TO_DB[message.status],
+        createdAt: new Date(message.createdAt),
+      },
+    });
+    return;
+  }
   const db = await readRequests();
   const next: RequestsDB = { ...db, messages: [message, ...db.messages] };
   requestsCache = next;
   await writeRequestsFile(next);
 }
 
-export async function setQuoteStatus(reference: string, status: QuoteRequest["status"]): Promise<void> {
+export async function setQuoteStatus(
+  reference: string,
+  status: QuoteRequest["status"],
+): Promise<void> {
+  const prisma = getPrisma();
+  if (prisma) {
+    await prisma.quoteRequest.updateMany({
+      where: { reference },
+      data: { status: STATUS_TO_DB[status] },
+    });
+    return;
+  }
   const db = await readRequests();
   const next: RequestsDB = {
     ...db,
@@ -171,4 +547,176 @@ export async function setQuoteStatus(reference: string, status: QuoteRequest["st
   };
   requestsCache = next;
   await writeRequestsFile(next);
+}
+
+export async function appendCandidature(candidature: Candidature): Promise<void> {
+  const prisma = getPrisma();
+  if (prisma) {
+    await prisma.candidature.create({
+      data: {
+        reference: candidature.reference,
+        name: candidature.name,
+        phone: candidature.phone,
+        email: candidature.email ?? null,
+        jobSlug: candidature.jobSlug,
+        jobTitle: candidature.jobTitle,
+        message: candidature.message,
+        cvUrl: candidature.cvUrl ?? null,
+        status: STATUS_TO_DB[candidature.status],
+        createdAt: new Date(candidature.createdAt),
+      },
+    });
+    return;
+  }
+  const db = await readRequests();
+  const next: RequestsDB = {
+    ...db,
+    candidatures: [candidature, ...db.candidatures],
+  };
+  requestsCache = next;
+  await writeRequestsFile(next);
+}
+
+/* ------------------------------------------------------------------ */
+/* Newsletter double opt-in (Phase D)                                  */
+/* ------------------------------------------------------------------ */
+
+type NewsletterRecord = {
+  email: string;
+  status: NewsletterStatus;
+  tokenHash: string;
+  tokenExpires: string | null;
+  createdAt: string;
+  confirmedAt?: string;
+};
+
+const NEWSLETTER_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+function hashNewsletterToken(token: string): string {
+  return createHash("sha256").update(token.trim()).digest("hex");
+}
+
+const NEWSLETTER_STATUS_TO_DB: Record<NewsletterStatus, string> = {
+  pending: "PENDING",
+  confirmed: "CONFIRMED",
+  unsubscribed: "UNSUBSCRIBED",
+};
+const NEWSLETTER_STATUS_FROM_DB: Record<string, NewsletterStatus> = {
+  PENDING: "pending",
+  CONFIRMED: "confirmed",
+  UNSUBSCRIBED: "unsubscribed",
+};
+
+async function readNewsletterRecords(): Promise<NewsletterRecord[]> {
+  const prisma = getPrisma();
+  if (prisma) {
+    const rows = await prisma.newsletterSubscriber.findMany({
+      orderBy: { createdAt: "desc" },
+    });
+    return rows.map((r) => ({
+      email: r.email,
+      status: NEWSLETTER_STATUS_FROM_DB[r.status] ?? "pending",
+      tokenHash: r.tokenHash,
+      tokenExpires: r.tokenExpires ? r.tokenExpires.toISOString() : null,
+      createdAt: r.createdAt.toISOString(),
+      ...(r.confirmedAt ? { confirmedAt: r.confirmedAt.toISOString() } : {}),
+    }));
+  }
+  warnJsonFallback();
+  try {
+    const raw = await readFile(NEWSLETTER_FILE, "utf8");
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? (parsed as NewsletterRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function writeNewsletterRecords(records: NewsletterRecord[]): Promise<void> {
+  const prisma = getPrisma();
+  if (prisma) {
+    await prisma.$transaction([
+      prisma.newsletterSubscriber.deleteMany(),
+      prisma.newsletterSubscriber.createMany({
+        data: records.map((r) => ({
+          email: r.email,
+          status: NEWSLETTER_STATUS_TO_DB[r.status],
+          tokenHash: r.tokenHash,
+          tokenExpires: r.tokenExpires ? new Date(r.tokenExpires) : null,
+          confirmedAt: r.confirmedAt ? new Date(r.confirmedAt) : null,
+          createdAt: new Date(r.createdAt),
+        })),
+      }),
+    ]);
+    return;
+  }
+  await mkdir(DATA_DIR, { recursive: true });
+  await writeFile(NEWSLETTER_FILE, JSON.stringify(records, null, 2) + "\n", "utf8");
+}
+
+/**
+ * Inscrit (ou réinscrit) un e-mail en attente de confirmation.
+ * Retourne le jeton clair à envoyer par e-mail, ou null si l'adresse est
+ * déjà confirmée (la route répond alors de façon générique, sans e-mail).
+ */
+export async function subscribeNewsletter(
+  emailRaw: string,
+): Promise<{ token: string } | null> {
+  const email = emailRaw.trim().toLowerCase();
+  const records = await readNewsletterRecords();
+  const existing = records.find((r) => r.email === email);
+  if (existing?.status === "confirmed") return null;
+
+  const token = randomBytes(32).toString("hex");
+  const record: NewsletterRecord = {
+    email,
+    status: "pending",
+    tokenHash: hashNewsletterToken(token),
+    tokenExpires: new Date(Date.now() + NEWSLETTER_TTL_MS).toISOString(),
+    createdAt: existing?.createdAt ?? new Date().toISOString(),
+  };
+  const next = [record, ...records.filter((r) => r.email !== email)];
+  await writeNewsletterRecords(next);
+  return { token };
+}
+
+/** Confirme un abonné via son jeton (même jeton ensuite valide pour se désinscrire). */
+export async function confirmNewsletter(token: string): Promise<boolean> {
+  const hash = hashNewsletterToken(token);
+  const records = await readNewsletterRecords();
+  const target = records.find((r) => r.tokenHash === hash);
+  if (!target || target.status !== "pending") return false;
+  if (target.tokenExpires && new Date(target.tokenExpires).getTime() < Date.now()) {
+    return false;
+  }
+  const next = records.map((r) =>
+    r.email === target.email
+      ? { ...r, status: "confirmed" as NewsletterStatus, confirmedAt: new Date().toISOString() }
+      : r,
+  );
+  await writeNewsletterRecords(next);
+  return true;
+}
+
+export async function unsubscribeNewsletter(token: string): Promise<boolean> {
+  const hash = hashNewsletterToken(token);
+  const records = await readNewsletterRecords();
+  const target = records.find((r) => r.tokenHash === hash);
+  if (!target || target.status !== "confirmed") return false;
+  const next = records.map((r) =>
+    r.email === target.email ? { ...r, status: "unsubscribed" as NewsletterStatus } : r,
+  );
+  await writeNewsletterRecords(next);
+  return true;
+}
+
+/** Liste admin des abonnés, sans aucun secret (hashes de jetons exclus). */
+export async function listNewsletterSubscribers(): Promise<NewsletterSubscriberPublic[]> {
+  const records = await readNewsletterRecords();
+  return records.map((r) => ({
+    email: r.email,
+    status: r.status,
+    createdAt: r.createdAt,
+    ...(r.confirmedAt ? { confirmedAt: r.confirmedAt } : {}),
+  }));
 }
