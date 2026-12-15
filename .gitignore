@@ -41,6 +41,9 @@ yarn-error.log*
 data/requests.json
 data/newsletter.json
 
+# sauvegardes PostgreSQL locales (scripts/backup-db.mjs) — contiennent des données clients
+/backups/
+
 # images importées depuis le tableau de bord (runtime, voir /api/admin/upload)
 data/uploads/
 

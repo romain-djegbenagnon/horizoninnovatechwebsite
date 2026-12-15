@@ -720,3 +720,75 @@ export async function listNewsletterSubscribers(): Promise<NewsletterSubscriberP
     ...(r.confirmedAt ? { confirmedAt: r.confirmedAt } : {}),
   }));
 }
+
+/* ------------------------------------------------------------------ */
+/* Droits des personnes : export et suppression par e-mail (Phase E)   */
+/* ------------------------------------------------------------------ */
+
+export type ClientDataExport = {
+  email: string;
+  quotes: QuoteRequest[];
+  messages: ContactMessage[];
+  candidatures: Candidature[];
+  newsletter: NewsletterSubscriberPublic | null;
+};
+
+function sameEmail(value: string | undefined, email: string): boolean {
+  return value?.trim().toLowerCase() === email;
+}
+
+export async function exportClientData(emailRaw: string): Promise<ClientDataExport> {
+  const email = emailRaw.trim().toLowerCase();
+  const db = await readRequests();
+  const subscribers = await listNewsletterSubscribers();
+  return {
+    email,
+    quotes: db.quotes.filter((q) => sameEmail(q.email, email)),
+    messages: db.messages.filter((m) => sameEmail(m.email, email)),
+    candidatures: db.candidatures.filter((c) => sameEmail(c.email, email)),
+    newsletter: subscribers.find((s) => s.email === email) ?? null,
+  };
+}
+
+export async function deleteClientData(
+  emailRaw: string,
+): Promise<{ quotes: number; messages: number; candidatures: number; newsletter: number }> {
+  const email = emailRaw.trim().toLowerCase();
+  const prisma = getPrisma();
+  if (prisma) {
+    const whereEmail = { email: { equals: email, mode: "insensitive" as const } };
+    const [quotes, messages, candidatures, newsletter] = await Promise.all([
+      prisma.quoteRequest.deleteMany({ where: whereEmail }),
+      prisma.contactMessage.deleteMany({ where: whereEmail }),
+      prisma.candidature.deleteMany({ where: whereEmail }),
+      prisma.newsletterSubscriber.deleteMany({ where: whereEmail }),
+    ]);
+    return {
+      quotes: quotes.count,
+      messages: messages.count,
+      candidatures: candidatures.count,
+      newsletter: newsletter.count,
+    };
+  }
+
+  const db = await readRequests();
+  const counts = {
+    quotes: db.quotes.filter((q) => sameEmail(q.email, email)).length,
+    messages: db.messages.filter((m) => sameEmail(m.email, email)).length,
+    candidatures: db.candidatures.filter((c) => sameEmail(c.email, email)).length,
+    newsletter: 0,
+  };
+  const next: RequestsDB = {
+    quotes: db.quotes.filter((q) => !sameEmail(q.email, email)),
+    messages: db.messages.filter((m) => !sameEmail(m.email, email)),
+    candidatures: db.candidatures.filter((c) => !sameEmail(c.email, email)),
+  };
+  requestsCache = next;
+  await writeRequestsFile(next);
+
+  const records = await readNewsletterRecords();
+  const kept = records.filter((r) => r.email !== email);
+  counts.newsletter = records.length - kept.length;
+  if (counts.newsletter > 0) await writeNewsletterRecords(kept);
+  return counts;
+}

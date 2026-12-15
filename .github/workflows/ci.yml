@@ -25,3 +25,8 @@ jobs:
         run: bun run build
       - name: Typecheck
         run: bun run typecheck
+      # Informatif tant que des transitifs epingles restent vulnerables
+      # (voir AUDIT.md S10) : ne bloque pas la CI, mais rend la derive visible.
+      - name: Audit des dependances (informatif)
+        continue-on-error: true
+        run: bun audit

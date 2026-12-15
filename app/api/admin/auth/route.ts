@@ -77,7 +77,7 @@ export async function POST(request: Request) {
   if (action === "login") {
     const identifier = str(body.identifier).trim().toLowerCase();
     const password = str(body.password);
-    const rl = checkRateLimit(rateLimitKey(request, "login", identifier), 8, 15 * 60_000);
+    const rl = await checkRateLimit(rateLimitKey(request, "login", identifier), 8, 15 * 60_000);
     if (!rl.ok) {
       return NextResponse.json(
         { error: "Trop de tentatives de connexion. Réessayez plus tard." },
@@ -112,7 +112,7 @@ export async function POST(request: Request) {
 
     // Création de compte réservée à un administrateur connecté (Phase A).
     // Exception amorçage : base sans aucun utilisateur -> premier compte = Administrateur.
-    const rl = checkRateLimit(rateLimitKey(request, "register"), 5, 15 * 60_000);
+    const rl = await checkRateLimit(rateLimitKey(request, "register"), 5, 15 * 60_000);
     if (!rl.ok) {
       return NextResponse.json(
         { error: "Trop de tentatives. Réessayez plus tard." },
@@ -147,7 +147,7 @@ export async function POST(request: Request) {
   /* --------------------------- Mot de passe oublié ------------------------ */
   if (action === "forgot") {
     const email = str(body.email).trim().toLowerCase();
-    const rl = checkRateLimit(rateLimitKey(request, "forgot", email), 3, 15 * 60_000);
+    const rl = await checkRateLimit(rateLimitKey(request, "forgot", email), 3, 15 * 60_000);
     if (!rl.ok) {
       return NextResponse.json(
         { error: "Trop de demandes. Réessayez plus tard." },

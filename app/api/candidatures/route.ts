@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { appendCandidature, readContent } from "@/lib/server-content";
 import { JOBS } from "@/lib/content";
 import { sendCandidatureNotifications } from "@/lib/email";
+import { reportError } from "@/lib/monitoring";
 import { notifyNewLead } from "@/lib/webhook";
 import { isAllowedAttachmentUrl, isValidEmail, isValidPhone } from "@/lib/validation";
 import { checkRateLimit, rateLimitKey } from "@/lib/rate-limit";
@@ -13,7 +14,7 @@ import type { Candidature } from "@/lib/requests";
  * elle échoue) + notification e-mail et webhook, comme /api/devis.
  */
 export async function POST(request: Request) {
-  const rl = checkRateLimit(rateLimitKey(request, "candidatures"), 5, 60 * 60_000);
+  const rl = await checkRateLimit(rateLimitKey(request, "candidatures"), 5, 60 * 60_000);
   if (!rl.ok) {
     return NextResponse.json(
       { error: "Trop de candidatures envoyées. Réessayez plus tard." },
@@ -73,7 +74,7 @@ export async function POST(request: Request) {
   try {
     await appendCandidature(candidature);
   } catch (err) {
-    console.error("[candidatures] persistance impossible", err);
+    void reportError("candidatures:persistance", err, { reference });
     return NextResponse.json(
       { error: "Service temporairement indisponible. Réessayez plus tard." },
       { status: 503 },

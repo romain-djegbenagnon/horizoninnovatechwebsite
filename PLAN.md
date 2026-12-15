@@ -200,12 +200,12 @@ Priorisées par valeur métier pour un site BTP de génération de demandes :
 
 ## 7. Phase E — Exploitation & conformité continue
 
-- [ ] Observabilité : Sentry (erreurs Next/API), logs structurés, alertes sur 5xx devis/contact.
-- [ ] Rate-limit distribué (Upstash Redis) quand le trafic serverless le justifiera — le rate-limit mémoire actuel est par instance.
-- [ ] Sauvegardes PostgreSQL automatisées + exercice de restauration ; rétention des demandes conforme au RGPD béninois/applicable (effacement sur demande, export des données d'un client).
-- [ ] Sécurité continue : `bun audit`, rotation `AUTH_SECRET`/clé Resend/token Blob, en-têtes de sécurité (CSP/HSTS via `next.config`), scan dépendances dans la CI.
-- [ ] Accessibilité RGAA et budgets Core Web Vitals (images via `next/image` partout, dont `/uploads`), audit Lighthouse trimestriel.
-- [ ] Registre des traitements + procédure de réponse aux demandes d'accès/suppression (liens légaux Phase D).
+- [x] Observabilité : logs structurés JSON avec redaction des données sensibles (`lib/log.ts`), remontée d'erreurs (`lib/monitoring.ts` : journal + webhook d'alerte optionnel `MONITORING_WEBHOOK_URL` sur les 503 devis/contact/candidatures/pièces jointes/newsletter), pages d'erreur `app/error.tsx` + `global-error.tsx`. SDK Sentry non retenu (webhook générique compatible Slack/Discord/passerelles) — branchement possible plus tard via le même point d'entrée.
+- [x] Rate-limit distribué : compteur Redis via l'API REST **Upstash** dès que `UPSTASH_REDIS_REST_URL/TOKEN` sont définis (fenêtre fixe, INCR atomique), repli mémoire par instance sinon et en cas d'erreur Redis — `lib/rate-limit.ts` devenu async, 8 routes migrées, testé avec stub Redis + fallback.
+- [x] Sauvegardes : `scripts/backup-db.mjs` (pg_dump horodaté) + workflow GitHub Actions quotidien (secret `DATABASE_URL` du propriétaire requis, artefacts 30 jours) ; exercice de restauration documenté dans le script. Droits RGPD : export JSON et suppression définitive par e-mail dans l'admin (`POST /api/admin/content` actions `exportClientData`/`deleteClientData`, administrateur uniquement), testés E2E.
+- [x] Sécurité continue : en-têtes **CSP + HSTS** dans `next.config.ts` (constatés en réel), formats d'images AVIF/WebP, étape `bun audit` informative en CI (transitifs épinglés voir AUDIT.md S10). Rotation des secrets : procédure propriétaire (§4 AUDIT.md).
+- [x] Accessibilité/performance (socle) : images via `next/image` y compris le contenu `/uploads` et Blob (remotePattern dédié), formats AVIF/WebP, skip-link existant, formulaires labellisés, FAQ en `<details>` natif. Reste : audit RGAA/Lighthouse formel par l'entreprise sur le domaine en production.
+- [x] Registre des traitements : `REGISTRE.md` (finalités, données, prestataires, durées, droits) aligné sur la page `/confidentialite` ; procédure d'accès/suppression exercée par l'admin (boutons RGPD de la section Contact).
 
 ## 8. Ordre d'exécution recommandé
 

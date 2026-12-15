@@ -7,6 +7,7 @@ import {
   setQuoteStatus,
   useCandidatures,
   useContactMessages,
+  reloadAdminDB,
   useNewsletterSubscribers,
   useQuoteRequests,
 } from "@/lib/admin-store";
@@ -30,9 +31,60 @@ export function ContactsManager() {
   const candidatures = useCandidatures();
   const newsletter = useNewsletterSubscribers();
   const [tab, setTab] = useState<"devis" | "messages" | "candidatures" | "newsletter">("devis");
+  const [rgpdEmail, setRgpdEmail] = useState("");
+  const [rgpdMessage, setRgpdMessage] = useState("");
 
   function updateQuoteStatus(reference: string, status: Status) {
     setQuoteStatus(reference, status);
+  }
+
+  // Droits des personnes (Phase E) : export JSON ou suppression définitive
+  // de toutes les données d'un client identifié par son e-mail (admins uniquement).
+  async function rgpdPost(action: "exportClientData" | "deleteClientData") {
+    const email = rgpdEmail.trim();
+    if (!email) {
+      setRgpdMessage("Indiquez l'adresse e-mail du client.");
+      return;
+    }
+    if (
+      action === "deleteClientData" &&
+      !window.confirm(`Supprimer définitivement toutes les données associées à ${email} (devis, messages, candidatures, newsletter) ? Cette action est irréversible.`)
+    ) {
+      return;
+    }
+    try {
+      const res = await fetch("/api/admin/content", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, email }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        data?: unknown;
+        counts?: Record<string, number>;
+      };
+      if (!res.ok || !json.ok) throw new Error(json.error ?? "Opération impossible.");
+      if (action === "exportClientData") {
+        const url = URL.createObjectURL(
+          new Blob([JSON.stringify(json.data, null, 2)], { type: "application/json" }),
+        );
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `donnees-client-${email}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        setRgpdMessage("Export des données téléchargé.");
+      } else {
+        const c = json.counts ?? {};
+        setRgpdMessage(
+          `Données supprimées : ${c.quotes ?? 0} devis, ${c.messages ?? 0} messages, ${c.candidatures ?? 0} candidatures, ${c.newsletter ?? 0} abonnement(s) newsletter.`,
+        );
+        reloadAdminDB();
+      }
+    } catch (err) {
+      setRgpdMessage(err instanceof Error ? err.message : "Opération impossible.");
+    }
   }
 
   // Exports CSV (Phase D) via lib/csv.ts : échappement + anti-injection de formules.
@@ -114,6 +166,48 @@ export function ContactsManager() {
           >
             <Download className="h-4 w-4" aria-hidden /> Exporter {tabLabel} (CSV)
           </button>
+        )}
+      </div>
+
+      <div className="mt-6 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/70">
+        <h3 className="font-display text-[15px] font-bold text-[var(--color-navy-900)]">
+          Droits des personnes (RGPD)
+        </h3>
+        <p className="mt-1 text-sm text-slate-600">
+          Sur demande d’un client : exportez ou supprimez l’ensemble de ses données (devis,
+          messages, candidatures, newsletter). Réservé aux administrateurs.
+        </p>
+        <div className="mt-3 flex flex-wrap items-end gap-2">
+          <div>
+            <label htmlFor="rgpd-email" className="mb-1 block text-xs font-semibold text-slate-600">
+              E-mail du client
+            </label>
+            <input
+              id="rgpd-email"
+              type="email"
+              value={rgpdEmail}
+              onChange={(e) => setRgpdEmail(e.target.value)}
+              placeholder="client@exemple.com"
+              className="w-[260px] rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[var(--color-brand-500)]"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => rgpdPost("exportClientData")}
+            className="rounded-lg bg-white px-4 py-2 text-sm font-semibold text-[var(--color-navy-900)] ring-1 ring-slate-300 transition hover:ring-[var(--color-brand-500)]"
+          >
+            Exporter (JSON)
+          </button>
+          <button
+            type="button"
+            onClick={() => rgpdPost("deleteClientData")}
+            className="rounded-lg bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 ring-1 ring-red-200 transition hover:bg-red-100"
+          >
+            Supprimer les données
+          </button>
+        </div>
+        {rgpdMessage && (
+          <p role="status" className="mt-3 text-sm text-slate-600">{rgpdMessage}</p>
         )}
       </div>
 

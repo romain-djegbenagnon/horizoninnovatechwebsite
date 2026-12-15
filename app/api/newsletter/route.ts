@@ -3,6 +3,7 @@ import { subscribeNewsletter } from "@/lib/server-content";
 import { sendNewsletterConfirmation } from "@/lib/email";
 import { isValidEmail } from "@/lib/validation";
 import { checkRateLimit, rateLimitKey } from "@/lib/rate-limit";
+import { reportError } from "@/lib/monitoring";
 
 /**
  * Inscription newsletter en double opt-in (Phase D) : POST { email, website }
@@ -29,7 +30,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Adresse e-mail invalide." }, { status: 422 });
   }
 
-  const rl = checkRateLimit(rateLimitKey(request, "newsletter", email), 3, 15 * 60_000);
+  const rl = await checkRateLimit(rateLimitKey(request, "newsletter", email), 3, 15 * 60_000);
   if (!rl.ok) {
     return NextResponse.json({ ok: true });
   }
@@ -45,7 +46,7 @@ export async function POST(request: Request) {
       );
     }
   } catch (err) {
-    console.error("[newsletter] inscription impossible", err);
+    void reportError("newsletter:inscription", err, { email });
     return NextResponse.json(
       { error: "Service temporairement indisponible. Réessayez plus tard." },
       { status: 503 },

@@ -1,0 +1,43 @@
+name: Backup DB quotidien
+
+# Sauvegarde PostgreSQL planifiée (Phase E). Le secret DATABASE_URL doit etre
+# defini dans les secrets du depot par son PROPRIETAIRE (depot tiers : sans
+# ce secret, le workflow s'arrete proprement sans rien faire).
+# L'artefact contient des donnees clients : acces au depot a restreindre et
+# retention courte (30 jours). Alternative preferee a terme : export vers
+# un stockage externe prive (S3/R2) plutot que les artefacts GitHub.
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verifier la configuration
+        id: check
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::warning::Secret DATABASE_URL absent : sauvegarde ignoree."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Sauvegarder la base (pg_dump)
+        if: steps.check.outputs.skip != 'true'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: node scripts/backup-db.mjs
+      - name: Archiver la sauvegarde (30 jours)
+        if: steps.check.outputs.skip != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: horizon-db-${{ github.run_id }}
+          path: backups/
+          retention-days: 30
+          if-no-files-found: error

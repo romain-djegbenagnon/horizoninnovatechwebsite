@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { randomBytes } from "node:crypto";
 import { putImage } from "@/lib/storage";
 import { checkRateLimit, rateLimitKey } from "@/lib/rate-limit";
+import { reportError } from "@/lib/monitoring";
 
 /**
  * Téléversement public de pièces jointes (devis/candidatures, Phase D).
@@ -20,7 +21,7 @@ const ALLOWED_TYPES: Record<string, string> = {
 };
 
 export async function POST(request: Request) {
-  const rl = checkRateLimit(rateLimitKey(request, "pieces-jointes"), 6, 10 * 60_000);
+  const rl = await checkRateLimit(rateLimitKey(request, "pieces-jointes"), 6, 10 * 60_000);
   if (!rl.ok) {
     return NextResponse.json(
       { error: "Trop de fichiers envoyés. Réessayez plus tard." },
@@ -68,7 +69,7 @@ export async function POST(request: Request) {
     const { url } = await putImage(filename, Buffer.concat(chunks), contentType);
     return NextResponse.json({ ok: true, url });
   } catch (err) {
-    console.error("[pieces-jointes] stockage impossible", err);
+    void reportError("pieces-jointes:stockage", err, { filename });
     return NextResponse.json(
       { error: "Service temporairement indisponible. Réessayez plus tard." },
       { status: 503 },

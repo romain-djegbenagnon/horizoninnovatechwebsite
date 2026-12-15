@@ -104,7 +104,19 @@ admin `POST /api/admin/auth`, `GET/PUT/POST /api/admin/content`,
 - Smoke E2E réels : parcours devis+pièce jointe+suivi, candidature, newsletter complète, RBAC (403 Éditeur), Zod (422), honeypot, en-têtes HTTP.
 - Sécurité : **0 critique, 0 haute** dans le code applicatif ; **3 moyennes** (S1 rate-limit distribué, S2 upload public, S3 mot de passe seedé), 6 faibles, 3 infos. Les 2 alertes `bun audit` sont des transitifs d'outillage dev (S10).
 
-## 4. Actions restantes (ordre de priorité)
+## 4. Mise à jour Phase E (post-audit initial)
+
+Implémenté après la rédaction initiale, avec vérification par tests (64/64) et smoke réel :
+
+- **Observabilité** : logs structurés JSON avec redaction (`lib/log.ts`), `reportError` (`lib/monitoring.ts`) branché sur les 503 devis/contact/candidatures/pièces jointes/newsletter + webhook d'alerte optionnel ; pages `error.tsx`/`global-error.tsx`. Le SDK Sentry n'est pas intégré : le webhook générique couvre Slack/Discord/passerelles sans dépendance supplémentaire.
+- **Rate-limit distribué** : compteur Redis via REST Upstash (INCR + fenêtre fixe) dès que `UPSTASH_REDIS_REST_URL/TOKEN` sont définis, repli mémoire fail-open sinon — atténue le constat **S1** dès configuration par le propriétaire (sinon inchangé).
+- **Droits RGPD** : export JSON + suppression définitive par e-mail (admin uniquement, 403 Éditeur vérifié en réel) ; registre des traitements dans `REGISTRE.md`.
+- **Sauvegardes** : script `pg_dump` + workflow quotidien (secret propriétaire requis, artefacts 30 jours, failsafe sans secret).
+- **Sécurité continue** : **CSP + HSTS** ajoutées (constatées en réel ; `unsafe-inline` subsiste pour les scripts/styles Next/Mapbox — constat **S6** atténué, pas clos), formats AVIF/WebP, étape `bun audit` informative en CI (S10 inchangé : transitifs épinglés, `zod` direct corrigé).
+
+Non traités (inchangés) : S2 (upload public : Turnstile/scan AV), S3 (rotation seedée : action propriétaire), S4 (Bearer hérité), S5 (course d'écriture admin), S7 (jeton newsletter réutilisé), S8 (références courtes), S9 (secret webhook optionnel), S11 (logs hébergeur), S12 (fail-fast `DATABASE_URL` : décision d'exploitation). Correctifs déjà intégrés avant cette section : cookie malformé, échappement JSON-LD.
+
+## 5. Actions restantes (ordre de priorité)
 
 1. **Propriétaire** : provisionner `DATABASE_URL` (+ `migrate deploy`), `AUTH_SECRET`, Resend (clé + domaine), store Blob connecté, domaine final ; **changer le mot de passe seedé** (S3) ; décider du fail-fast `DATABASE_URL` en production (S12).
 2. Contenu officiel (Phase B) : logo, coordonnées/GPS, photos réelles, offres/FAQ officielles, immatriculation.

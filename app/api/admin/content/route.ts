@@ -2,7 +2,9 @@ import { NextResponse } from "next/server";
 import { getAdminSession, isAdministrator } from "@/lib/admin-session";
 import { canWriteCollection } from "@/lib/rbac";
 import { validateCollection } from "@/lib/content-schemas";
-import { listNewsletterSubscribers, readContent, readRequests, setQuoteStatus, writeContent } from "@/lib/server-content";
+import { deleteClientData, exportClientData, listNewsletterSubscribers, readContent, readRequests, setQuoteStatus, writeContent } from "@/lib/server-content";
+import { isValidEmail } from "@/lib/validation";
+import { reportError } from "@/lib/monitoring";
 import type { ContentDB } from "@/lib/server-content";
 import type { AdminUser } from "@/lib/admin-store";
 
@@ -131,6 +133,26 @@ export async function POST(request: Request) {
     }
     await setQuoteStatus(reference, status);
     return NextResponse.json({ ok: true });
+  }
+
+  // Droits des personnes (Phase E) : export/suppression des données d'un client, admin uniquement.
+  if (action === "exportClientData" || action === "deleteClientData") {
+    if (!isAdministrator(session.user)) return forbidden();
+    const emailRaw = ((body ?? {}) as { email?: unknown }).email;
+    const email = typeof emailRaw === "string" ? emailRaw.trim().toLowerCase() : "";
+    if (!isValidEmail(email)) {
+      return NextResponse.json({ error: "Adresse e-mail invalide." }, { status: 422 });
+    }
+    try {
+      if (action === "exportClientData") {
+        return NextResponse.json({ ok: true, data: await exportClientData(email) });
+      }
+      const counts = await deleteClientData(email);
+      return NextResponse.json({ ok: true, counts });
+    } catch (err) {
+      void reportError("admin:rgpd", err, { action });
+      return NextResponse.json({ error: "Opération impossible pour le moment." }, { status: 503 });
+    }
   }
 
   return NextResponse.json({ error: "Action inconnue." }, { status: 422 });

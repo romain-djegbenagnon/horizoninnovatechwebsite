@@ -9,7 +9,7 @@ import { checkRateLimit, rateLimitKey } from "@/lib/rate-limit";
  * Rate-limit par IP pour limiter l'énumération des références.
  */
 export async function GET(request: Request) {
-  const rl = checkRateLimit(rateLimitKey(request, "suivi"), 10, 60_000);
+  const rl = await checkRateLimit(rateLimitKey(request, "suivi"), 10, 60_000);
   if (!rl.ok) {
     return NextResponse.json(
       { error: "Trop de recherches. Réessayez dans un instant." },

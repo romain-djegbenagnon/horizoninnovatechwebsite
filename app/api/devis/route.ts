@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { isAllowedAttachmentUrl, isValidEmail, isValidPhone } from "@/lib/validation";
 import { appendQuote, readContent } from "@/lib/server-content";
 import { sendQuoteNotifications } from "@/lib/email";
+import { reportError } from "@/lib/monitoring";
 import { notifyNewLead } from "@/lib/webhook";
 import { checkRateLimit, rateLimitKey } from "@/lib/rate-limit";
 import type { QuoteRequest } from "@/lib/requests";
@@ -14,7 +15,7 @@ import type { QuoteRequest } from "@/lib/requests";
  * e-mail à l'entreprise + accusé au client, best-effort après persistance.
  */
 export async function POST(request: Request) {
-  const rl = checkRateLimit(rateLimitKey(request, "devis"), 10, 60 * 60_000);
+  const rl = await checkRateLimit(rateLimitKey(request, "devis"), 10, 60 * 60_000);
   if (!rl.ok) {
     return NextResponse.json(
       { error: "Trop de demandes envoyées. Réessayez plus tard." },
@@ -85,7 +86,7 @@ export async function POST(request: Request) {
   try {
     await appendQuote(quote);
   } catch (err) {
-    console.error("[devis] persistance impossible", err);
+    void reportError("devis:persistance", err, { reference });
     return NextResponse.json(
       { error: "Service temporairement indisponible. Réessayez plus tard ou contactez-nous par téléphone." },
       { status: 503 },

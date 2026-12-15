@@ -107,3 +107,6 @@ voir les notes §A3/§A4 de `PLAN.md`) :
    distantes tout seul).
 4. Déployer, puis vérifier : `SMOKE_BASE_URL=https://<domaine> bun run smoke`
    (page d'accueil, robots/sitemap, auth refusée sans session, honeypot).
+5. Optionnel (Phase E) : `UPSTASH_REDIS_REST_URL/TOKEN` (rate-limit distribué),
+   `MONITORING_WEBHOOK_URL` (alertes erreurs), secret `DATABASE_URL` pour le
+   workflow de sauvegarde quotidienne `backup.yml`.

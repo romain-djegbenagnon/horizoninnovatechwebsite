@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { isValidEmail, isValidPhone } from "@/lib/validation";
 import { appendMessage, readContent } from "@/lib/server-content";
 import { sendContactNotifications } from "@/lib/email";
+import { reportError } from "@/lib/monitoring";
 import { notifyNewLead } from "@/lib/webhook";
 import { checkRateLimit, rateLimitKey } from "@/lib/rate-limit";
 import type { ContactMessage } from "@/lib/requests";
@@ -14,7 +15,7 @@ import type { ContactMessage } from "@/lib/requests";
  * e-mail à l'entreprise + accusé au client, best-effort après persistance.
  */
 export async function POST(request: Request) {
-  const rl = checkRateLimit(rateLimitKey(request, "contact"), 10, 60 * 60_000);
+  const rl = await checkRateLimit(rateLimitKey(request, "contact"), 10, 60 * 60_000);
   if (!rl.ok) {
     return NextResponse.json(
       { error: "Trop de messages envoyés. Réessayez plus tard." },
@@ -69,7 +70,7 @@ export async function POST(request: Request) {
   try {
     await appendMessage(message);
   } catch (err) {
-    console.error("[contact] persistance impossible", err);
+    void reportError("contact:persistance", err, { reference });
     return NextResponse.json(
       { error: "Service temporairement indisponible. Réessayez plus tard ou contactez-nous par téléphone." },
       { status: 503 },
