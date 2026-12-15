@@ -113,6 +113,7 @@ Implémenté après la rédaction initiale, avec vérification par tests (64/64)
 - **Droits RGPD** : export JSON + suppression définitive par e-mail (admin uniquement, 403 Éditeur vérifié en réel) ; registre des traitements dans `REGISTRE.md`.
 - **Sauvegardes** : script `pg_dump` + workflow quotidien (secret propriétaire requis, artefacts 30 jours, failsafe sans secret).
 - **Sécurité continue** : **CSP + HSTS** ajoutées (constatées en réel ; `unsafe-inline` subsiste pour les scripts/styles Next/Mapbox — constat **S6** atténué, pas clos), formats AVIF/WebP, étape `bun audit` informative en CI (S10 inchangé : transitifs épinglés, `zod` direct corrigé).
+- **Préparation Aiven PostgreSQL** : pool `pg` explicite avec SSL/CA (PEM serverless ou fichier pgca.pem, vérification stricte par défaut), `DATABASE_DIRECT_URL` pour les migrations hors pooler PgBouncer, backup compatible CA, runbook `docs/aiven.md` — testé unitairement (config du pool et URL de migration) ; aucune connexion Aiven réelle n'est possible dans cet environnement (credentials du propriétaire requis).
 
 Non traités (inchangés) : S2 (upload public : Turnstile/scan AV), S3 (rotation seedée : action propriétaire), S4 (Bearer hérité), S5 (course d'écriture admin), S7 (jeton newsletter réutilisé), S8 (références courtes), S9 (secret webhook optionnel), S11 (logs hébergeur), S12 (fail-fast `DATABASE_URL` : décision d'exploitation). Correctifs déjà intégrés avant cette section : cookie malformé, échappement JSON-LD.
 

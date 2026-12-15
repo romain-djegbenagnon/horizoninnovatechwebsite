@@ -28,6 +28,15 @@ jobs:
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
+      - name: Préparer le certificat CA Aiven (optionnel)
+        if: steps.check.outputs.skip != 'true'
+        env:
+          DATABASE_SSL_CA_CERT: ${{ secrets.DATABASE_SSL_CA_CERT }}
+        run: |
+          if [ -n "$DATABASE_SSL_CA_CERT" ]; then
+            printf '%s\n' "$DATABASE_SSL_CA_CERT" > "$RUNNER_TEMP/pgca.pem"
+            echo "PGSSLROOTCERT=$RUNNER_TEMP/pgca.pem" >> "$GITHUB_ENV"
+          fi
       - name: Sauvegarder la base (pg_dump)
         if: steps.check.outputs.skip != 'true'
         env:

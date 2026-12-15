@@ -11,6 +11,7 @@
     "test": "bun test",
     "smoke": "bun scripts/smoke-prod.mjs",
     "db:migrate": "prisma migrate deploy",
+    "db:status": "prisma migrate status",
     "postinstall": "prisma generate"
   },
   "dependencies": {

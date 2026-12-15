@@ -98,7 +98,8 @@ Procédure, par le **propriétaire du projet Vercel** (le dépôt peut être tie
 voir les notes §A3/§A4 de `PLAN.md`) :
 
 1. Définir les variables d'environnement du projet (voir `.env.example`) :
-   `DATABASE_URL`, `AUTH_SECRET`, `RESEND_API_KEY` + `EMAIL_FROM`,
+   `DATABASE_URL` (PostgreSQL managé **Aiven** — runbook complet : `docs/aiven.md`),
+   `AUTH_SECRET`, `RESEND_API_KEY` + `EMAIL_FROM`,
    `NEXT_PUBLIC_SITE_URL` (domaine final, SEO), `NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN`.
 2. Créer un store **Vercel Blob** et le connecter au projet
    (`BLOB_READ_WRITE_TOKEN` est alors injecté automatiquement).
