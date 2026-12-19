@@ -779,6 +779,33 @@ export async function unsubscribeNewsletter(token: string): Promise<boolean> {
   return true;
 }
 
+/**
+ * Prépare une diffusion newsletter aux abonnés confirmés : fait pivoter
+ * le jeton de désinscription de chacun (30 jours) et retourne les jetons
+ * clairs pour construire les liens personnalisés des e-mails.
+ * Les anciens liens de désinscription cessent de fonctionner ; le
+ * dernier e-mail reçu porte toujours le lien valide.
+ */
+export async function prepareConfirmedSubscribersForBroadcast(): Promise<
+  Array<{ email: string; unsubscribeToken: string }>
+> {
+  const records = await readNewsletterRecords();
+  const recipients: Array<{ email: string; unsubscribeToken: string }> = [];
+  const next = records.map((r) => {
+    if (r.status !== "confirmed") return r;
+    const unsubscribeToken = randomBytes(32).toString("hex");
+    recipients.push({ email: r.email, unsubscribeToken });
+    return {
+      ...r,
+      tokenHash: hashNewsletterToken(unsubscribeToken),
+      tokenExpires: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+    };
+  });
+  if (recipients.length === 0) return recipients;
+  await writeNewsletterRecords(next);
+  return recipients;
+}
+
 /** Liste admin des abonnés, sans aucun secret (hashes de jetons exclus). */
 export async function listNewsletterSubscribers(): Promise<NewsletterSubscriberPublic[]> {
   const records = await readNewsletterRecords();

@@ -1,10 +1,11 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { getAdminSession, isAdministrator } from "@/lib/admin-session";
 import { canWriteCollection } from "@/lib/rbac";
 import { validateCollection } from "@/lib/content-schemas";
 import { deleteClientData, exportClientData, listNewsletterSubscribers, readContent, readContentDirect, readRequests, setQuoteStatus, writeContent } from "@/lib/server-content";
 import { isValidEmail } from "@/lib/validation";
 import { reportError } from "@/lib/monitoring";
+import { sendNewContentNewsletter, type NewContentCollection } from "@/lib/email";
 import type { ContentDB } from "@/lib/server-content";
 import type { AdminUser, TrashEntry } from "@/lib/admin-store";
 import type { Article, Faq, Project, Service, Testimonial } from "@/lib/content";
@@ -25,6 +26,40 @@ import type { Article, Faq, Project, Service, Testimonial } from "@/lib/content"
 
 const COLLECTIONS = ["services", "projects", "articles", "testimonials", "faqs", "users", "settings", "trash"] as const;
 type Collection = (typeof COLLECTIONS)[number];
+
+/** Collections dont l'ajout d'éléments déclenche une newsletter aux abonnés. */
+const ANNOUNCEABLE_COLLECTIONS: ReadonlySet<NewContentCollection> = new Set([
+  "services",
+  "projects",
+  "articles",
+  "testimonials",
+  "faqs",
+]);
+
+function newItemKey(collection: Collection, item: unknown): string | null {
+  if (!item || typeof item !== "object") return null;
+  const rec = item as Record<string, unknown>;
+  const value = collection === "testimonials" || collection === "faqs" ? rec.id : rec.slug;
+  return typeof value === "string" && value ? value : null;
+}
+
+/** Éléments présents dans `validated` mais absents de l'état précédent (ajouts). */
+function findNewItems(
+  collection: Collection,
+  before: ContentDB,
+  validated: unknown,
+): Record<string, unknown>[] {
+  if (!Array.isArray(validated)) return [];
+  const existing = new Set(
+    (before[collection] as unknown[])
+      .map((item) => newItemKey(collection, item))
+      .filter((k): k is string => k !== null),
+  );
+  return validated.filter((item): item is Record<string, unknown> => {
+    const key = newItemKey(collection, item);
+    return key !== null && !existing.has(key);
+  });
+}
 
 /** RBAC par collection : voir lib/rbac.ts (Phase C, testé). */
 
@@ -112,6 +147,28 @@ export async function PUT(request: Request) {
       : { ...db, [key]: nextValue };
 
   await writeContent(next);
+
+  // Nouveaux éléments publiés : newsletter aux abonnés confirmés, envoyée
+  // après la réponse (after()) pour ne pas ralentir la sauvegarde ; un
+  // échec d'envoi ne fait jamais échouer l'enregistrement.
+  if (ANNOUNCEABLE_COLLECTIONS.has(key as NewContentCollection)) {
+    const added = findNewItems(key, db, validated);
+    if (added.length > 0) {
+      const origin = new URL(request.url).origin;
+      after(async () => {
+        try {
+          await sendNewContentNewsletter({
+            origin,
+            collection: key as NewContentCollection,
+            items: added,
+          });
+        } catch (err) {
+          void reportError("newsletter:broadcast", err, { collection: key });
+        }
+      });
+    }
+  }
+
   return NextResponse.json({ ok: true });
 }
 

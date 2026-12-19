@@ -1,5 +1,6 @@
 import { Resend } from "resend";
 import { generateQuotePdf } from "./pdf";
+import { prepareConfirmedSubscribersForBroadcast } from "./server-content";
 import { SITE } from "./content";
 import type { Candidature, ContactMessage, QuoteRequest } from "./requests";
 
@@ -310,4 +311,94 @@ export async function sendCandidatureNotifications(
     });
   }
   return result;
+}
+
+export type NewContentCollection = "services" | "projects" | "articles" | "testimonials" | "faqs";
+
+function describeNewItem(
+  collection: NewContentCollection,
+  item: Record<string, unknown>,
+): { label: string; title: string; path: string } | null {
+  const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  switch (collection) {
+    case "services":
+      return str(item.slug)
+        ? { label: "Nouveau service", title: str(item.title) || str(item.slug), path: `/services/${str(item.slug)}` }
+        : null;
+    case "projects":
+      return str(item.slug)
+        ? { label: "Nouvelle réalisation", title: str(item.title) || str(item.slug), path: `/realisations/${str(item.slug)}` }
+        : null;
+    case "articles":
+      return str(item.slug)
+        ? { label: "Nouvel article", title: str(item.title) || str(item.slug), path: `/actualites/${str(item.slug)}` }
+        : null;
+    case "testimonials": {
+      const title = [str(item.author), str(item.context)].filter(Boolean).join(" — ");
+      return { label: "Nouveau témoignage", title: title || "Témoignage client", path: "/" };
+    }
+    case "faqs":
+      return str(item.question)
+        ? { label: "Nouvelle question fréquente", title: str(item.question), path: "/faq" }
+        : null;
+  }
+}
+
+/**
+ * Diffusion newsletter déclenchée par l'ajout d'éléments dans le dashboard :
+ * un e-mail personnalisé (lien de désinscription individuel) est envoyé à
+ * chaque abonné confirmé. Ne fait jamais échouer l'appelant — les échecs
+ * sont journalisés et comptés.
+ */
+export async function sendNewContentNewsletter({
+  origin,
+  collection,
+  items,
+}: {
+  origin: string;
+  collection: NewContentCollection;
+  items: Record<string, unknown>[];
+}): Promise<{ sent: number; failed: number }> {
+  const described = items
+    .map((item) => describeNewItem(collection, item))
+    .filter((d): d is NonNullable<typeof d> => d !== null);
+  if (described.length === 0) return { sent: 0, failed: 0 };
+
+  const recipients = await prepareConfirmedSubscribersForBroadcast();
+  if (recipients.length === 0) {
+    console.info("[newsletter] aucun abonné confirmé : diffusion ignorée");
+    return { sent: 0, failed: 0 };
+  }
+
+  const subject =
+    described.length === 1
+      ? `${described[0].label} : ${described[0].title.slice(0, 90)}`
+      : `Nouveautés sur le site Horizon Innovatech (${described.length} nouveaux éléments)`;
+
+  let sent = 0;
+  let failed = 0;
+  for (const recipient of recipients) {
+    const unsubscribeUrl = `${origin}/newsletter/desinscrire?token=${recipient.unsubscribeToken}`;
+    const lines = [
+      `Bonjour,`,
+      ``,
+      described.length === 1
+        ? `Une nouvelle publication est disponible sur le site Horizon Innovatech :`
+        : `De nouvelles publications sont disponibles sur le site Horizon Innovatech :`,
+      ``,
+      ...described.map((d) => `- ${d.label} : ${d.title}\n  ${origin}${d.path}`),
+      ``,
+      `Pour vous désinscrire à tout moment : ${unsubscribeUrl}`,
+      ``,
+      `— L'équipe Horizon Innovatech`,
+    ];
+    const result = await sendEmail({ to: recipient.email, subject, text: lines.join("\n") });
+    if (result.delivered === "noop") failed++;
+    else sent++;
+  }
+
+  console.info(
+    `[newsletter] diffusion « ${subject} » : ${sent} envoyé(s), ${failed} échec(s), ${recipients.length} abonné(s) confirmé(s)`,
+  );
+  return { sent, failed };
 }
