@@ -264,16 +264,8 @@
       "context": "Plateforme logistique de Glo-Djigbé"
     }
   ],
-  "users": [
-    {
-      "id": "user-admin",
-      "name": "Administrateur",
-      "email": "admin@horizoninnovatech.com",
-      "role": "Administrateur",
-      "createdAt": "2026-01-01",
-      "passwordHash": "scrypt:71b323efa231859a31169265f036c97e:8c067ef11be1505aefcc3bf3da0c1a6fcbc7f1514d5dea3fc2c26d52ca1769343ae468a418339c0750c325910651a08c06c04e3e832a221b59b1dadd4c460436"
-    }
-  ],
+  "users": [],
+  "trash": [],
   "settings": {
     "siteName": "Horizon Innovatech",
     "tagline": "Construction & Génie Civil",
@@ -288,6 +280,5 @@
     "facebookUrl": "#",
     "linkedinUrl": "#",
     "tiktokUrl": "#"
-  },
-  "trash": []
+  }
 }

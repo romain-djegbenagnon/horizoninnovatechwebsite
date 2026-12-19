@@ -6,80 +6,38 @@ import Link from "next/link";
 import { ArrowRight, ChevronLeft, ChevronRight, MapPin } from "lucide-react";
 import { CATEGORY_LABELS, type Project } from "@/lib/content";
 
-const GAP = 24; // doit correspondre à gap-6
 const AUTOPLAY_MS = 6000;
 
 /**
- * Carrousel des réalisations : défilement horizontal "snap" (tactile natif),
- * flèches + points de navigation, lecture automatique en pause au survol,
- * au focus et si l'utilisateur préfère réduire les animations.
+ * Carrousel des réalisations récentes de la page d'accueil : un projet à
+ * la fois, glissé horizontalement (transform), flèches + points de
+ * navigation, lecture automatique en pause au survol, au focus et si
+ * l'utilisateur préfère réduire les animations. La page d'accueil ne lui
+ * passe que les 3 projets les plus récemment ajoutés dans le dashboard.
  */
 export function ProjectsCarousel({ projects }: { projects: Project[] }) {
-  const trackRef = useRef<HTMLDivElement>(null);
-  const pausedRef = useRef(false);
-  const rafRef = useRef<number | null>(null);
   const [active, setActive] = useState(0);
+  const pausedRef = useRef(false);
+  const count = projects.length;
 
-  const cardStep = useCallback(() => {
-    const track = trackRef.current;
-    const first = track?.firstElementChild as HTMLElement | null;
-    return first ? first.offsetWidth + GAP : 0;
-  }, []);
-
-  const scrollToIndex = useCallback(
+  const goTo = useCallback(
     (index: number) => {
-      const track = trackRef.current;
-      const step = cardStep();
-      if (!track || !step) return;
-      track.scrollTo({ left: index * step, behavior: "smooth" });
+      if (count === 0) return;
+      setActive(((index % count) + count) % count);
     },
-    [cardStep],
-  );
-
-  const goBy = useCallback(
-    (delta: number) => {
-      const track = trackRef.current;
-      const step = cardStep();
-      if (!track || !step) return;
-      const maxScroll = track.scrollWidth - track.clientWidth;
-      let next = track.scrollLeft + delta * step;
-      if (delta > 0 && next >= maxScroll - 8) next = 0;
-      if (delta < 0 && next <= 8) next = maxScroll;
-      track.scrollTo({ left: next, behavior: "smooth" });
-    },
-    [cardStep],
+    [count],
   );
 
   // Lecture automatique (pause au survol / focus / reduced-motion)
   useEffect(() => {
+    if (count < 2) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const id = window.setInterval(() => {
       if (pausedRef.current || document.hidden) return;
-      goBy(1);
+      setActive((prev) => (prev + 1) % count);
     }, AUTOPLAY_MS);
     return () => window.clearInterval(id);
-  }, [goBy]);
-
-  // Point actif selon la position de défilement
-  useEffect(() => {
-    const track = trackRef.current;
-    if (!track) return;
-    const onScroll = () => {
-      if (rafRef.current !== null) return;
-      rafRef.current = window.requestAnimationFrame(() => {
-        rafRef.current = null;
-        const step = cardStep();
-        if (!step) return;
-        const idx = Math.min(projects.length - 1, Math.max(0, Math.round(track.scrollLeft / step)));
-        setActive((prev) => (prev === idx ? prev : idx));
-      });
-    };
-    track.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      track.removeEventListener("scroll", onScroll);
-      if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
-    };
-  }, [cardStep, projects.length]);
+  }, [count]);
 
   const pause = () => {
     pausedRef.current = true;
@@ -87,6 +45,8 @@ export function ProjectsCarousel({ projects }: { projects: Project[] }) {
   const resume = () => {
     pausedRef.current = false;
   };
+
+  if (count === 0) return null;
 
   return (
     <div
@@ -97,55 +57,63 @@ export function ProjectsCarousel({ projects }: { projects: Project[] }) {
       onBlur={resume}
     >
       <div
-        ref={trackRef}
         role="region"
         aria-roledescription="carrousel"
-        aria-label="Nos réalisations"
-        tabIndex={0}
-        className="flex snap-x snap-mandatory gap-6 overflow-x-auto scroll-smooth pb-2 outline-none [scrollbar-width:none] focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] [&::-webkit-scrollbar]:hidden"
+        aria-label="Nos réalisations récentes"
+        className="overflow-hidden"
       >
-        {projects.map((p) => (
-          <article
-            key={p.slug}
-            role="group"
-            aria-roledescription="diapositive"
-            aria-label={`${p.title}, ${p.location}`}
-            className="w-[86%] shrink-0 snap-start sm:w-[48%] lg:w-[32%] xl:w-[31.8%]"
-          >
-            <Link
-              href={`/realisations/${p.slug}`}
-              className="group block h-full overflow-hidden rounded-2xl bg-white/[0.04] ring-1 ring-white/10 transition hover:ring-[var(--color-brand-500)]/60"
-            >
-              <span className="relative block aspect-[16/10] overflow-hidden">
-                <Image
-                  src={p.image}
-                  alt={p.imageAlt}
-                  fill
-                  sizes="(max-width: 640px) 86vw, (max-width: 1024px) 48vw, 33vw"
-                  className="object-cover transition duration-500 group-hover:scale-105"
-                />
-                <span className="absolute inset-0 bg-gradient-to-t from-black/45 to-transparent" aria-hidden />
-                <span className="absolute left-4 top-4 rounded-full bg-[var(--color-navy-950)]/85 px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-white backdrop-blur">
-                  {CATEGORY_LABELS[p.category]}
-                </span>
-                <span className="absolute bottom-4 left-4 flex items-center gap-1.5 text-sm font-semibold text-white">
-                  <MapPin className="h-4 w-4 text-[var(--color-brand-400)]" aria-hidden />
-                  {p.location} · {p.year}
-                </span>
-              </span>
-              <span className="block p-6">
-                <span className="font-display block text-xl font-bold text-white">{p.title}</span>
-                <span className="mt-2 line-clamp-2 block min-h-[44px] text-[15px] leading-relaxed text-white/65">
-                  {p.description}
-                </span>
-                <span className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--color-brand-400)]">
-                  Voir le projet
-                  <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" aria-hidden />
-                </span>
-              </span>
-            </Link>
-          </article>
-        ))}
+        <div
+          className="flex transition-transform duration-700 ease-out motion-reduce:transition-none"
+          style={{ transform: `translateX(-${active * 100}%)` }}
+        >
+          {projects.map((p, i) => {
+            const isActive = i === active;
+            return (
+              <article
+                key={p.slug}
+                role="group"
+                aria-roledescription="diapositive"
+                aria-label={`${p.title}, ${p.location}`}
+                aria-hidden={!isActive}
+                className="w-full shrink-0 px-1"
+              >
+                <Link
+                  href={`/realisations/${p.slug}`}
+                  tabIndex={isActive ? 0 : -1}
+                  className="group mx-auto block w-full max-w-4xl overflow-hidden rounded-2xl bg-white/[0.04] ring-1 ring-white/10 transition hover:ring-[var(--color-brand-500)]/60"
+                >
+                  <span className="relative block aspect-[16/10] overflow-hidden">
+                    <Image
+                      src={p.image}
+                      alt={p.imageAlt}
+                      fill
+                      sizes="(max-width: 1024px) 100vw, 896px"
+                      className="object-cover transition duration-500 group-hover:scale-105"
+                    />
+                    <span className="absolute inset-0 bg-gradient-to-t from-black/45 to-transparent" aria-hidden />
+                    <span className="absolute left-4 top-4 rounded-full bg-[var(--color-navy-950)]/85 px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-white backdrop-blur">
+                      {CATEGORY_LABELS[p.category]}
+                    </span>
+                    <span className="absolute bottom-4 left-4 flex items-center gap-1.5 text-sm font-semibold text-white">
+                      <MapPin className="h-4 w-4 text-[var(--color-brand-400)]" aria-hidden />
+                      {p.location} · {p.year}
+                    </span>
+                  </span>
+                  <span className="block p-6">
+                    <span className="font-display block text-xl font-bold text-white">{p.title}</span>
+                    <span className="mt-2 line-clamp-2 block min-h-[44px] text-[15px] leading-relaxed text-white/65">
+                      {p.description}
+                    </span>
+                    <span className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--color-brand-400)]">
+                      Voir le projet
+                      <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" aria-hidden />
+                    </span>
+                  </span>
+                </Link>
+              </article>
+            );
+          })}
+        </div>
       </div>
 
       <div className="mt-6 flex items-center justify-between gap-4">
@@ -157,7 +125,7 @@ export function ProjectsCarousel({ projects }: { projects: Project[] }) {
               role="tab"
               aria-selected={i === active}
               aria-label={`Aller à la réalisation : ${p.title}`}
-              onClick={() => scrollToIndex(i)}
+              onClick={() => goTo(i)}
               className={`h-2.5 rounded-full transition-all duration-300 ${
                 i === active ? "w-9 bg-[var(--color-brand-500)]" : "w-2.5 bg-white/35 hover:bg-white/60"
               }`}
@@ -167,7 +135,7 @@ export function ProjectsCarousel({ projects }: { projects: Project[] }) {
         <div className="flex gap-2">
           <button
             type="button"
-            onClick={() => goBy(-1)}
+            onClick={() => goTo(active - 1)}
             aria-label="Réalisation précédente"
             className="grid h-11 w-11 place-items-center rounded-full border border-white/25 text-white transition hover:border-[var(--color-brand-400)] hover:bg-white/10"
           >
@@ -175,7 +143,7 @@ export function ProjectsCarousel({ projects }: { projects: Project[] }) {
           </button>
           <button
             type="button"
-            onClick={() => goBy(1)}
+            onClick={() => goTo(active + 1)}
             aria-label="Réalisation suivante"
             className="grid h-11 w-11 place-items-center rounded-full border border-white/25 text-white transition hover:border-[var(--color-brand-400)] hover:bg-white/10"
           >

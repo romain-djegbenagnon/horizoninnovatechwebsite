@@ -2,9 +2,12 @@ import type { NextConfig } from "next";
 
 // CSP (Phase E) : 'unsafe-inline' requis par les scripts de démarrage Next
 // et les styles Mapbox ; resserrer via nonce exigerait un middleware dédié.
+// 'unsafe-eval' est ajouté uniquement en développement : React (mode dev)
+// et Turbopack utilisent eval() pour leurs outils de debug — jamais en prod.
+const isDev = process.env.NODE_ENV === "development";
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline'",
+  isDev ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'" : "script-src 'self' 'unsafe-inline'",
   "worker-src 'self' blob:",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https://images.unsplash.com https://*.public.blob.vercel-storage.com",

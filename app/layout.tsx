@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { Archivo, Inter } from "next/font/google";
 import "./globals.css";
@@ -99,8 +100,16 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           Aller au contenu
         </a>
         <SiteChrome
-          footer={<Footer />}
-          whatsapp={<WhatsAppFloat />}
+          footer={
+            <Suspense fallback={null}>
+              <Footer />
+            </Suspense>
+          }
+          whatsapp={
+            <Suspense fallback={null}>
+              <WhatsAppFloat />
+            </Suspense>
+          }
           socialUrls={{
             facebookUrl: settings.facebookUrl,
             linkedinUrl: settings.linkedinUrl,

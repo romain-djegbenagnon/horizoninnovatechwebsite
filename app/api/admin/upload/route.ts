@@ -66,6 +66,14 @@ export async function POST(request: Request) {
   }
 
   const filename = `${Date.now()}-${randomBytes(6).toString("hex")}.${extension}`;
-  const { url } = await putImage(filename, Buffer.concat(chunks), contentType);
-  return NextResponse.json({ ok: true, url });
+  try {
+    const { url } = await putImage(filename, Buffer.concat(chunks), contentType);
+    return NextResponse.json({ ok: true, url });
+  } catch (err) {
+    console.error("[upload] échec du stockage:", err);
+    return NextResponse.json(
+      { error: "Échec du stockage de l'image. Vérifiez la configuration du stockage (Vercel Blob)." },
+      { status: 502 },
+    );
+  }
 }

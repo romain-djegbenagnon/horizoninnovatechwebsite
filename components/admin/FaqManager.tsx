@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { MessageSquare, X } from "lucide-react";
 import { Field, Input, Textarea } from "@/components/forms/fields";
-import { FAQ_SEED, makeId, saveFaqs, saveTrash, useFaqs, useTrash } from "@/lib/admin-store";
+import { FAQ_SEED, makeId, moveToTrash, saveFaqs, useFaqs } from "@/lib/admin-store";
 import type { Faq } from "@/lib/content";
 import { EmptyRow, FormActions, ManagerHeader, RowActions } from "./ServicesManager";
 
@@ -14,7 +14,6 @@ const EMPTY: Draft = { question: "", answer: "" };
 /** FAQ publique éditable (Phase D) — même patron que les témoignages. */
 export function FaqManager() {
   const items = useFaqs();
-  const trash = useTrash();
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>(EMPTY);
@@ -50,8 +49,7 @@ export function FaqManager() {
     const item = items.find((f) => f.id === id);
     if (!item) return;
     if (window.confirm(`Supprimer la question « ${label} » ? Elle sera placée dans la corbeille (restauration possible).`)) {
-      saveTrash([{ id: makeId(), kind: "faqs", label, slug: id, deletedAt: new Date().toISOString(), item }, ...trash]);
-      saveFaqs(items.filter((f) => f.id !== id));
+      moveToTrash("faqs", item, label, id);
     }
   }
 

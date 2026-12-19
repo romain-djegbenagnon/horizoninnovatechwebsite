@@ -36,6 +36,8 @@ import {
 import { Logo } from "@/components/layout/Logo";
 import { MenuTwoLinesIcon } from "@/components/layout/MenuTwoLinesIcon";
 import { Field, Input } from "@/components/forms/fields";
+import { PasswordChecklist } from "@/components/auth/PasswordChecklist";
+import { validatePassword } from "@/lib/password-policy";
 import { ServicesManager } from "./ServicesManager";
 import { ProjectsManager } from "./ProjectsManager";
 import { ArticlesManager } from "./ArticlesManager";
@@ -341,7 +343,7 @@ const AUTH_TITLES: Record<AuthView, { title: string; text: string }> = {
   },
   register: {
     title: "Créer un compte",
-    text: "Renseigner les champs du formulaire d'inscription.",
+    text: "Créez le compte unique du propriétaire du site (administrateur). Le système n'accepte qu'un seul compte : toute inscription ultérieure sera refusée.",
   },
   forgot: {
     title: "Mot de passe oublié",
@@ -392,6 +394,9 @@ function AuthCard() {
     setView(next);
     setError("");
     setSuccess("");
+    // Ne pas conserver un mot de passe saisi dans une autre vue (sécurité + éviter les concaténations)
+    setPassword("");
+    setConfirm("");
   }
 
   async function onLogin(e: FormEvent) {
@@ -411,6 +416,8 @@ function AuthCard() {
 
   async function onRegister(e: FormEvent) {
     e.preventDefault();
+    const pwError = validatePassword(password);
+    if (pwError) return setError(pwError);
     if (password !== confirm) return setError("Les mots de passe ne correspondent pas.");
     setBusy(true);
     setError("");
@@ -449,6 +456,8 @@ function AuthCard() {
 
   async function onReset(e: FormEvent) {
     e.preventDefault();
+    const pwError = validatePassword(password);
+    if (pwError) return setError(pwError);
     if (password !== confirm) return setError("Les mots de passe ne correspondent pas.");
     setBusy(true);
     setError("");
@@ -470,7 +479,7 @@ function AuthCard() {
 
   const meta = AUTH_TITLES[view];
   const submitLabel =
-    view === "login" ? "Se connecter" : view === "register" ? "Créer mon compte" : view === "forgot" ? "Recevoir le code" : "Définir le nouveau mot de passe";
+    view === "login" ? "Se connecter" : view === "register" ? "Créer mon compte" : view === "forgot" ? "Recevoir le code" : "Changer le mot de passe";
   const onSubmit = view === "login" ? onLogin : view === "register" ? onRegister : view === "forgot" ? onForgot : onReset;
 
   return (
@@ -492,7 +501,7 @@ function AuthCard() {
         <form onSubmit={onSubmit} className="space-y-4">
           {view === "login" && (
             <Field label="Identifiant (e-mail ou nom d'utilisateur)" htmlFor="auth-identifier" required>
-              <Input id="auth-identifier" value={identifier} onChange={(e) => setIdentifier(e.target.value)} placeholder="admin@horizoninnovatech.com" autoComplete="username" required />
+              <Input id="auth-identifier" value={identifier} onChange={(e) => setIdentifier(e.target.value)} placeholder="votre@email.com" autoComplete="username" required />
             </Field>
           )}
           {view === "register" && (
@@ -517,9 +526,10 @@ function AuthCard() {
           )}
           {(view === "login" || view === "register" || view === "reset") && (
             <>
-              <Field label={view === "reset" ? "Nouveau mot de passe" : "Mot de passe"} htmlFor="auth-password" required hint={view !== "login" ? "8 caractères minimum" : undefined}>
+              <Field label={view === "reset" ? "Nouveau mot de passe" : "Mot de passe"} htmlFor="auth-password" required>
                 <Input id="auth-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={view === "login" ? "current-password" : "new-password"} required />
               </Field>
+              {view !== "login" && <PasswordChecklist password={password} />}
               {view !== "login" && (
                 <Field label="Confirmer le mot de passe" htmlFor="auth-confirm" required>
                   <Input id="auth-confirm" type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" required />
@@ -534,13 +544,16 @@ function AuthCard() {
                 Code de réinitialisation (démo — en production, envoyé par e-mail) :
               </p>
               <p className="mt-1.5 select-all break-all font-mono text-sm font-bold tracking-wide text-[var(--color-navy-900)]">{demoToken}</p>
-              <button
-                type="button"
-                onClick={() => switchView("reset")}
-                className="mt-2.5 text-sm font-bold text-[var(--color-brand-600)] underline"
+              <p className="mt-1 text-[13px] text-slate-500">
+                En production, ce code arrive par e-mail avec un bouton « Réinitialiser votre mot de passe ».
+                Ici en démo, ouvrez le lien équivalent :
+              </p>
+              <a
+                href={`/admin/reinitialiser-mot-de-passe?token=${encodeURIComponent(demoToken)}`}
+                className="btn-shine mt-2.5 inline-flex items-center gap-2 rounded-lg bg-[var(--color-brand-600)] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[var(--color-brand-500)]"
               >
-                Utiliser ce code pour réinitialiser →
-              </button>
+                Ouvrir le lien de réinitialisation (démo)
+              </a>
             </div>
           )}
 
@@ -579,9 +592,8 @@ function AuthCard() {
         <p className="mt-5 flex items-start gap-2 rounded-lg bg-amber-50 px-4 py-3 text-[13px] leading-relaxed text-amber-800">
           <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           <span>
-            Compte administrateur de démonstration : <code className="font-bold">admin@horizoninnovatech.com</code> /{" "}
-            <code className="font-bold">horizon-admin</code>. Mots de passe hachés côté serveur ; en production,
-            hébergez de vrais comptes via Auth.js + PostgreSQL.
+            Compte unique du propriétaire : aucun compte n&apos;est pré-créé. À votre première visite, créez le
+            compte via « Créer un compte » — le système n&apos;en accepte qu&apos;un seul. Mots de passe hachés côté serveur.
           </span>
         </p>
         </div>

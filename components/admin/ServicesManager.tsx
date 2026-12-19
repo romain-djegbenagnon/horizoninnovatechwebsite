@@ -5,7 +5,7 @@ import Image from "next/image";
 import { Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { Field, Input, Textarea } from "@/components/forms/fields";
 import { ImageUploadField } from "./ImageUploadField";
-import { SERVICE_SEED, makeId, saveServices, saveTrash, slugify, useServices, useTrash } from "@/lib/admin-store";
+import { SERVICE_SEED, moveToTrash, saveServices, slugify, useServices } from "@/lib/admin-store";
 import type { Service } from "@/lib/content";
 
 type Draft = {
@@ -21,7 +21,6 @@ const EMPTY: Draft = { title: "", short: "", description: "", image: "", imageAl
 
 export function ServicesManager() {
   const items = useServices();
-  const trash = useTrash();
   const [formOpen, setFormOpen] = useState(false);
   const [editingSlug, setEditingSlug] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>(EMPTY);
@@ -79,8 +78,7 @@ export function ServicesManager() {
     const item = items.find((s) => s.slug === slug);
     if (!item) return;
     if (window.confirm(`Supprimer le service « ${title} » ? Il sera placé dans la corbeille (restauration possible).`)) {
-      saveTrash([{ id: makeId(), kind: "services", label: title, slug, deletedAt: new Date().toISOString(), item }, ...trash]);
-      saveServices(items.filter((s) => s.slug !== slug));
+      moveToTrash("services", item, title, slug);
     }
   }
 

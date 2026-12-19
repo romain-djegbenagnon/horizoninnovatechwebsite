@@ -2,24 +2,15 @@
 // Usage : node scripts/seed-content.mjs
 import { mkdirSync, writeFileSync } from "node:fs";
 import { ARTICLES, PROJECTS, SERVICES, SITE, TESTIMONIALS } from "../lib/content.ts";
-import { hashPassword } from "../lib/auth.ts";
 
 const db = {
   services: SERVICES,
   projects: PROJECTS,
   articles: ARTICLES,
   testimonials: TESTIMONIALS,
-  users: [
-    {
-      id: "user-admin",
-      name: "Administrateur",
-      email: "admin@horizoninnovatech.com",
-      role: "Administrateur",
-      createdAt: "2026-01-01",
-      // Mot de passe démo seedé : "horizon-admin" (haché scrypt)
-      passwordHash: hashPassword("horizon-admin"),
-    },
-  ],
+  // Aucun compte par défaut : seul le compte du propriétaire, créé à la
+  // première inscription via /admin, sera présent dans la base.
+  users: [],
   trash: [],
   settings: {
     siteName: SITE.name,

@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
@@ -31,7 +32,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-export default async function ProjectPage({ params }: Props) {
+async function ProjectBody({ params }: Props) {
   const { slug } = await params;
   const { projects: PROJECTS } = await readContent();
   const project = PROJECTS.find((p) => p.slug === slug);
@@ -177,5 +178,13 @@ export default async function ProjectPage({ params }: Props) {
 
       <CTASection />
     </>
+  );
+}
+
+export default function ProjectPage({ params }: Props) {
+  return (
+    <Suspense fallback={<div className="min-h-[70vh] animate-pulse bg-[var(--color-navy-950)]" aria-hidden />}>
+      <ProjectBody params={params} />
+    </Suspense>
   );
 }

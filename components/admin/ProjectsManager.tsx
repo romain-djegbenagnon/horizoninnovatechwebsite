@@ -5,7 +5,7 @@ import Image from "next/image";
 import { X } from "lucide-react";
 import { Field, Input, Select, Textarea } from "@/components/forms/fields";
 import { ImageUploadField } from "./ImageUploadField";
-import { PROJECT_SEED, makeId, saveProjects, saveTrash, slugify, useProjects, useTrash } from "@/lib/admin-store";
+import { PROJECT_SEED, moveToTrash, saveProjects, slugify, useProjects } from "@/lib/admin-store";
 import { CATEGORY_LABELS, type Project, type ProjectCategory } from "@/lib/content";
 import { EmptyRow, FormActions, ManagerHeader, RowActions } from "./ServicesManager";
 
@@ -31,7 +31,6 @@ const EMPTY: Draft = {
 
 export function ProjectsManager() {
   const items = useProjects();
-  const trash = useTrash();
   const [formOpen, setFormOpen] = useState(false);
   const [editingSlug, setEditingSlug] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>(EMPTY);
@@ -94,8 +93,7 @@ export function ProjectsManager() {
     const item = items.find((p) => p.slug === slug);
     if (!item) return;
     if (window.confirm(`Supprimer la réalisation « ${title} » ? Elle sera placée dans la corbeille (restauration possible).`)) {
-      saveTrash([{ id: makeId(), kind: "projects", label: title, slug, deletedAt: new Date().toISOString(), item }, ...trash]);
-      saveProjects(items.filter((p) => p.slug !== slug));
+      moveToTrash("projects", item, title, slug);
     }
   }
 

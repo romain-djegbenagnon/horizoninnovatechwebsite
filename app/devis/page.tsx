@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { BadgeCheck, FileSearch, MessagesSquare, Timer } from "lucide-react";
 import { PageHero } from "@/components/shared/PageHero";
@@ -29,8 +30,7 @@ const STEPS = [
   },
 ];
 
-export default async function QuotePage() {
-  const { settings } = await readContent();
+export default function QuotePage() {
   return (
     <>
       <PageHero
@@ -41,11 +41,13 @@ export default async function QuotePage() {
 
       <section className="py-16 sm:py-20">
         <div className="mx-auto grid max-w-7xl gap-12 px-4 sm:px-6 lg:grid-cols-[1fr_380px] lg:gap-14 lg:px-8">
-          <Reveal>
-            <div className="rounded-3xl bg-white p-7 shadow-sm ring-1 ring-slate-200/70 sm:p-10">
-              <QuoteForm phoneDisplay={settings.phoneDisplay} />
-            </div>
-          </Reveal>
+          <Suspense
+            fallback={
+              <div className="h-[560px] animate-pulse rounded-3xl bg-slate-200" aria-hidden />
+            }
+          >
+            <QuoteSection />
+          </Suspense>
 
           <Reveal delay={120}>
             <aside className="space-y-6">
@@ -73,5 +75,16 @@ export default async function QuotePage() {
         </div>
       </section>
     </>
+  );
+}
+
+async function QuoteSection() {
+  const { settings } = await readContent();
+  return (
+    <Reveal>
+      <div className="rounded-3xl bg-white p-7 shadow-sm ring-1 ring-slate-200/70 sm:p-10">
+        <QuoteForm phoneDisplay={settings.phoneDisplay} />
+      </div>
+    </Reveal>
   );
 }

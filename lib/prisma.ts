@@ -31,7 +31,10 @@ function readCertFile(path: string | undefined): string | undefined {
 
 function parsePoolMax(raw: string | undefined): number {
   const parsed = Number.parseInt(raw ?? "", 10);
-  return Number.isFinite(parsed) && parsed >= 1 && parsed <= 100 ? parsed : 5;
+  // Défaut 3 : Aiven offre 20 connexions max et chaque processus
+  // (serveur dev/prod, workers du build) ouvre son propre pool — un
+  // défaut pg de 10 sature la base en parallèle (erreur P2037 au build).
+  return Number.isFinite(parsed) && parsed >= 1 && parsed <= 100 ? parsed : 3;
 }
 
 /**

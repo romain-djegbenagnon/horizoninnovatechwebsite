@@ -5,7 +5,7 @@ import Image from "next/image";
 import { X } from "lucide-react";
 import { Field, Input, Textarea } from "@/components/forms/fields";
 import { ImageUploadField } from "./ImageUploadField";
-import { ARTICLE_SEED, formatDateFr, makeId, saveArticles, saveTrash, slugify, useArticles, useTrash } from "@/lib/admin-store";
+import { ARTICLE_SEED, formatDateFr, moveToTrash, saveArticles, slugify, useArticles } from "@/lib/admin-store";
 import type { Article } from "@/lib/content";
 import { EmptyRow, FormActions, ManagerHeader, RowActions } from "./ServicesManager";
 
@@ -26,7 +26,6 @@ const EMPTY: Draft = {
 
 export function ArticlesManager() {
   const items = useArticles();
-  const trash = useTrash();
   const [formOpen, setFormOpen] = useState(false);
   const [editingSlug, setEditingSlug] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>(EMPTY);
@@ -82,8 +81,7 @@ export function ArticlesManager() {
     const item = items.find((a) => a.slug === slug);
     if (!item) return;
     if (window.confirm(`Supprimer l'article « ${title} » ? Il sera placé dans la corbeille (restauration possible).`)) {
-      saveTrash([{ id: makeId(), kind: "articles", label: title, slug, deletedAt: new Date().toISOString(), item }, ...trash]);
-      saveArticles(items.filter((a) => a.slug !== slug));
+      moveToTrash("articles", item, title, slug);
     }
   }
 

@@ -170,6 +170,23 @@ function ensureLoaded(): Promise<void> {
         newsletter?: NewsletterSubscriberPublic[];
       };
       dbCache = { ...json.content, requests: json.requests, newsletter: json.newsletter ?? [] };
+      // Nettoyage des anciens stockages locaux (ère localStorage) :
+      // la source de vérité est désormais le serveur uniquement.
+      try {
+        for (const key of [
+          ADMIN_KEYS.services,
+          ADMIN_KEYS.projects,
+          ADMIN_KEYS.articles,
+          ADMIN_KEYS.users,
+          ADMIN_KEYS.settings,
+          "hi_quote_requests",
+          "hi_contact_messages",
+        ]) {
+          localStorage.removeItem(key);
+        }
+      } catch {
+        /* ignore */
+      }
       notifyAdminStore();
     } catch {
       /* hors-ligne : les valeurs par défaut restent affichées */
@@ -273,6 +290,80 @@ export function useTrash(): TrashEntry[] {
 }
 export function saveTrash(items: TrashEntry[]) {
   void putCollection("trash", items);
+}
+
+/**
+ * Déplacement ATOMIQUE vers la corbeille : une seule requête serveur
+ * retire l'élément de sa collection et l'ajoute à la corbeille.
+ * (Deux PUT séparés pouvaient se marcher dessus et faire réapparaître
+ * l'élément supprimé sur le site public.)
+ */
+export function moveToTrash(kind: TrashEntry["kind"], item: unknown, label: string, slug: string) {
+  const entry: TrashEntry = {
+    id: makeId(),
+    kind,
+    label,
+    slug,
+    deletedAt: new Date().toISOString(),
+    item,
+  };
+  if (dbCache) {
+    const keyOf = (it: unknown) => {
+      const r = it as { slug?: unknown; id?: unknown };
+      return typeof r.slug === "string" ? r.slug : typeof r.id === "string" ? r.id : "";
+    };
+    const filtered = (dbCache[kind] as unknown[]).filter((it) => keyOf(it) !== slug);
+    dbCache = { ...dbCache, [kind]: filtered, trash: [entry, ...dbCache.trash] } as AdminDB;
+    notifyAdminStore();
+  }
+  void (async () => {
+    try {
+      const res = await fetch("/api/admin/content", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...adminHeaders() },
+        body: JSON.stringify({ action: "moveToTrash", kind, entry }),
+      });
+      if (!res.ok) console.warn("[admin] déplacement corbeille refusé", res.status);
+    } catch (err) {
+      console.warn("[admin] déplacement corbeille impossible", err);
+    }
+  })();
+}
+
+/** Restauration ATOMIQUE depuis la corbeille (une seule écriture serveur). */
+export function restoreFromTrash(entry: TrashEntry) {
+  if (dbCache) {
+    const trash = dbCache.trash.filter((t) => t.id !== entry.id);
+    switch (entry.kind) {
+      case "services":
+        dbCache = { ...dbCache, services: [...dbCache.services, entry.item as ContentDB["services"][number]], trash };
+        break;
+      case "projects":
+        dbCache = { ...dbCache, projects: [entry.item as ContentDB["projects"][number], ...dbCache.projects], trash };
+        break;
+      case "articles":
+        dbCache = { ...dbCache, articles: [entry.item as ContentDB["articles"][number], ...dbCache.articles], trash };
+        break;
+      case "testimonials":
+        dbCache = { ...dbCache, testimonials: [...dbCache.testimonials, entry.item as ContentDB["testimonials"][number]], trash };
+        break;
+      default:
+        dbCache = { ...dbCache, faqs: [...dbCache.faqs, entry.item as ContentDB["faqs"][number]], trash };
+    }
+    notifyAdminStore();
+  }
+  void (async () => {
+    try {
+      const res = await fetch("/api/admin/content", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...adminHeaders() },
+        body: JSON.stringify({ action: "restoreFromTrash", trashId: entry.id }),
+      });
+      if (!res.ok) console.warn("[admin] restauration refusée", res.status);
+    } catch (err) {
+      console.warn("[admin] restauration impossible", err);
+    }
+  })();
 }
 
 const EMPTY_TRASH: TrashEntry[] = [];

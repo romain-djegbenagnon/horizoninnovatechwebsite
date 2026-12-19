@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
@@ -32,7 +33,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-export default async function ArticlePage({ params }: Props) {
+async function ArticleBody({ params }: Props) {
   const { slug } = await params;
   const { articles: ARTICLES } = await readContent();
   const article = ARTICLES.find((a) => a.slug === slug);
@@ -101,5 +102,13 @@ export default async function ArticlePage({ params }: Props) {
 
       <CTASection />
     </>
+  );
+}
+
+export default function ArticlePage({ params }: Props) {
+  return (
+    <Suspense fallback={<div className="min-h-[70vh] animate-pulse bg-slate-100" aria-hidden />}>
+      <ArticleBody params={params} />
+    </Suspense>
   );
 }

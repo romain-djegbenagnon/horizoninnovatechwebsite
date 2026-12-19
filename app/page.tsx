@@ -1,4 +1,6 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -14,7 +16,7 @@ import {
   KeyRound,
 } from "lucide-react";
 import { PROCESS_STEPS, STATS, articleDate, getServicePageIndex } from "@/lib/content";
-import { readContent } from "@/lib/server-content";
+import { readContentDirect } from "@/lib/server-content";
 import { Reveal } from "@/components/shared/Reveal";
 import { SectionHeading } from "@/components/shared/SectionHeading";
 import { CTASection } from "@/components/shared/CTASection";
@@ -30,9 +32,25 @@ export const metadata: Metadata = {
 const SERVICE_ICONS = [Building2, Route, Landmark, Mountain];
 const PROCESS_ICONS = [FileText, CalendarCheck, HardHat, KeyRound];
 
-export default async function HomePage() {
-  const db = await readContent();
+/**
+ * Contenu dynamique (par requête) : les éléments ajoutés dans le dashboard
+ * doivent apparaître sur le site dès la première visite suivant
+ * l'enregistrement. `connection()` + lecture directe hors cache rendent
+ * ce bloc non prérendable, contrairement aux pages statiques servies en
+ * stale-while-revalidate depuis le cache pleine page.
+ */
+async function HomeContent() {
+  await connection();
+  const db = await readContentDirect();
   const latestNews = db.articles.slice(0, 3);
+  // Accueil : seuls les 3 éléments les plus récemment ajoutés dans le
+  // dashboard s'affichent, pour chaque section. Conventions d'ajout dans
+  // les managers : articles et projets sont préfixés (slice(0, 3) =
+  // plus récents), services et témoignages sont appendés en fin de
+  // liste (slice(-3) inversé = plus récent en premier).
+  const recentServices = [...db.services].slice(-3).reverse();
+  const recentProjects = db.projects.slice(0, 3);
+  const recentTestimonials = [...db.testimonials].slice(-3).reverse();
 
   return (
     <>
@@ -125,8 +143,8 @@ export default async function HomePage() {
             </div>
           </Reveal>
 
-          <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            {db.services.map((s, i) => {
+          <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {recentServices.map((s, i) => {
               const Icon = SERVICE_ICONS[i] ?? Building2;
               return (
                 <Reveal key={s.slug} delay={i * 90}>
@@ -139,7 +157,7 @@ export default async function HomePage() {
                         src={s.image}
                         alt={s.imageAlt}
                         fill
-                        sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+                        sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
                         className="object-cover transition duration-500 group-hover:scale-105"
                       />
                     </span>
@@ -239,7 +257,7 @@ export default async function HomePage() {
           </Reveal>
 
           <Reveal>
-            <ProjectsCarousel projects={db.projects} />
+            <ProjectsCarousel projects={recentProjects} />
           </Reveal>
         </div>
       </section>
@@ -282,7 +300,7 @@ export default async function HomePage() {
         <section className="bg-white py-20 sm:py-24">
           <div className="mx-auto max-w-4xl px-4 text-center sm:px-6">
             <Reveal>
-              <TestimonialsCarousel testimonials={db.testimonials} />
+              <TestimonialsCarousel testimonials={recentTestimonials} />
             </Reveal>
           </div>
         </section>
@@ -330,5 +348,35 @@ export default async function HomePage() {
 
       <CTASection />
     </>
+  );
+}
+
+function HomeFallback() {
+  return (
+    <div aria-hidden className="space-y-10">
+      <div className="flex min-h-[100svh] items-end bg-[var(--color-navy-950)]">
+        <div className="mx-auto w-full max-w-7xl space-y-4 px-4 pb-24 sm:px-6 lg:px-8">
+          <div className="h-4 w-48 animate-pulse rounded bg-white/15" />
+          <div className="h-12 w-2/3 animate-pulse rounded bg-white/15" />
+          <div className="h-5 w-1/2 animate-pulse rounded bg-white/10" />
+        </div>
+      </div>
+      <div className="mx-auto grid max-w-7xl gap-6 px-4 pb-20 sm:grid-cols-2 sm:px-6 lg:grid-cols-4 lg:px-8">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="aspect-[16/10] animate-pulse rounded-2xl bg-slate-200" />
+        ))}
+      </div>
+      <p className="sr-only" role="status">
+        Chargement de la page…
+      </p>
+    </div>
+  );
+}
+
+export default function HomePage() {
+  return (
+    <Suspense fallback={<HomeFallback />}>
+      <HomeContent />
+    </Suspense>
   );
 }

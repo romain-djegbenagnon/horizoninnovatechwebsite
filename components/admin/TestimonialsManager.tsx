@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { Quote, X } from "lucide-react";
 import { Field, Input, Textarea } from "@/components/forms/fields";
-import { TESTIMONIAL_SEED, makeId, saveTestimonials, saveTrash, useTestimonials, useTrash } from "@/lib/admin-store";
+import { TESTIMONIAL_SEED, makeId, moveToTrash, saveTestimonials, useTestimonials } from "@/lib/admin-store";
 import type { Testimonial } from "@/lib/content";
 import { EmptyRow, FormActions, ManagerHeader, RowActions } from "./ServicesManager";
 
@@ -17,7 +17,6 @@ const EMPTY: Draft = { quote: "", author: "", context: "" };
 
 export function TestimonialsManager() {
   const items = useTestimonials();
-  const trash = useTrash();
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>(EMPTY);
@@ -63,8 +62,7 @@ export function TestimonialsManager() {
     const item = items.find((t) => t.id === id);
     if (!item) return;
     if (window.confirm(`Supprimer le témoignage de ${label} ? Il sera placé dans la corbeille (restauration possible).`)) {
-      saveTrash([{ id: makeId(), kind: "testimonials", label, slug: id, deletedAt: new Date().toISOString(), item }, ...trash]);
-      saveTestimonials(items.filter((t) => t.id !== id));
+      moveToTrash("testimonials", item, label, id);
     }
   }
 

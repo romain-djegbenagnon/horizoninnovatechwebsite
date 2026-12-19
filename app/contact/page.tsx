@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { Phone, Mail, MapPin, Clock } from "lucide-react";
 import { PageHero } from "@/components/shared/PageHero";
@@ -12,17 +13,10 @@ export const metadata: Metadata = {
     "Contactez Horizon Innovatech : téléphone, WhatsApp, e-mail, adresse et formulaire de contact. Réponse rapide pour vos projets de construction.",
 };
 
-export default async function ContactPage() {
+async function ContactContent() {
   const { settings } = await readContent();
   const phoneHref = `tel:+${settings.whatsappNumber}`;
   return (
-    <>
-      <PageHero
-        eyebrow="Contact"
-        title="Parlons de votre projet"
-        text="Une question, un projet à étudier, un partenariat à envisager ? Écrivez-nous ou appelez-nous : nous répondons vite et clairement."
-      />
-
       <section className="py-16 sm:py-20">
         <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-[420px_1fr] lg:gap-14 lg:px-8">
           <Reveal>
@@ -97,6 +91,35 @@ export default async function ContactPage() {
           </Reveal>
         </div>
       </section>
+  );
+}
+
+function ContactFallback() {
+  return (
+    <section className="py-16 sm:py-20" aria-hidden>
+      <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-[420px_1fr] lg:gap-14 lg:px-8">
+        <div className="space-y-4">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="h-[104px] animate-pulse rounded-2xl bg-slate-200" />
+          ))}
+        </div>
+        <div className="h-[420px] animate-pulse rounded-3xl bg-slate-200" />
+      </div>
+    </section>
+  );
+}
+
+export default function ContactPage() {
+  return (
+    <>
+      <PageHero
+        eyebrow="Contact"
+        title="Parlons de votre projet"
+        text="Une question, un projet à étudier, un partenariat à envisager ? Écrivez-nous ou appelez-nous : nous répondons vite et clairement."
+      />
+      <Suspense fallback={<ContactFallback />}>
+        <ContactContent />
+      </Suspense>
     </>
   );
 }

@@ -80,10 +80,13 @@ Pour réinitialiser le contenu JSON aux valeurs par défaut de `lib/content.ts`
    > le code bascule automatiquement dès que les secrets sont présents.
    > Détail dans `PLAN.md` §A3/§A4.
 2. `bunx prisma migrate deploy` sur la base distante ;
-3. Compte admin initial seedé : `admin@horizoninnovatech.com` /
-   `horizon-admin` — **à changer dès la première connexion**. La création de
-   comptes est ensuite réservée à un administrateur connecté ; les collections
-   `users`, `settings` et `trash` exigent le rôle Administrateur côté serveur.
+3. **Aucun compte par défaut** : le système fonctionne avec un seul compte,
+   celui du propriétaire, créé lors de la première inscription via l'écran
+   de connexion (`/admin` → « Créer un compte », rôle Administrateur).
+   Toute inscription ultérieure est refusée (« Un compte existe déjà ») ;
+   supprimer ce compte (section Utilisateurs ou suppression de compte)
+   rouvre l'inscription. Les collections `users`, `settings` et `trash`
+   exigent le rôle Administrateur côté serveur.
 4. Migration Auth.js/NextAuth planifiée (PLAN.md §A6) : non requise pour la
    mise en production, le socle actuel (scrypt + jeton signé + cookie httpOnly
    + RBAC) couvre les mêmes garanties.

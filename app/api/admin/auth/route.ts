@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { clearSessionCookieValue, createResetToken, createSessionToken, hashPassword, hashResetToken, passwordFingerprint, sessionCookieValue, tokenFromRequest, verifyPassword, verifySessionToken } from "@/lib/auth";
 import { sendPasswordResetEmail } from "@/lib/email";
 import { checkRateLimit, rateLimitKey } from "@/lib/rate-limit";
-import { readContent, writeContent } from "@/lib/server-content";
+import { readContentDirect, writeContent } from "@/lib/server-content";
+import { validatePassword } from "@/lib/password-policy";
 import type { AdminUser } from "@/lib/admin-store";
 
 /**
@@ -53,7 +54,8 @@ function sessionResponse(user: AdminUser) {
   return res;
 }
 
-const MIN_PASSWORD = 8;
+// Politique de mot de passe : voir lib/password-policy.ts (8-12 caractères,
+// majuscule + minuscule + chiffre + caractère spécial), appliquée ci-dessous.
 
 export async function POST(request: Request) {
   let body: Body;
@@ -64,7 +66,9 @@ export async function POST(request: Request) {
   }
 
   const action = str(body.action);
-  const db = await readContent();
+  // Lecture directe hors cache : les actions d'écriture ci-dessous
+  // invalident le cache du contenu dans writeContent().
+  const db = await readContentDirect();
 
   /* ------------------------------ Déconnexion ------------------------------ */
   if (action === "logout") {
@@ -98,20 +102,25 @@ export async function POST(request: Request) {
 
   /* ------------------------------ Inscription ---------------------------- */
   if (action === "register") {
+    // Compte unique : le système n'accepte qu'UN seul compte (celui du
+    // propriétaire, créé lors de la toute première inscription).
+    // Aucun compte par défaut n'est pré-créé : base à zéro = inscription ouverte.
+    if (db.users.length >= 1) {
+      return NextResponse.json(
+        { error: "Un compte existe déjà. Connectez-vous avec le compte du propriétaire." },
+        { status: 409 },
+      );
+    }
+
     const name = str(body.name).trim();
     const email = str(body.email).trim().toLowerCase();
     const password = str(body.password);
-    const requestedRole = str(body.role);
 
     if (name.length < 2) return NextResponse.json({ error: "Le nom complet est requis." }, { status: 422 });
     if (!isValidEmail(email)) return NextResponse.json({ error: "Adresse e-mail invalide." }, { status: 422 });
-    if (password.length < MIN_PASSWORD)
-      return NextResponse.json({ error: `Mot de passe trop court (${MIN_PASSWORD} caractères minimum).` }, { status: 422 });
-    if (db.users.some((u) => u.email.toLowerCase() === email))
-      return NextResponse.json({ error: "Un compte existe déjà avec cet e-mail. Connectez-vous ou réinitialisez votre mot de passe." }, { status: 409 });
+    const pwError = validatePassword(password);
+    if (pwError) return NextResponse.json({ error: pwError }, { status: 422 });
 
-    // Création de compte réservée à un administrateur connecté (Phase A).
-    // Exception amorçage : base sans aucun utilisateur -> premier compte = Administrateur.
     const rl = await checkRateLimit(rateLimitKey(request, "register"), 5, 15 * 60_000);
     if (!rl.ok) {
       return NextResponse.json(
@@ -119,13 +128,8 @@ export async function POST(request: Request) {
         { status: 429, headers: { "Retry-After": String(rl.retryAfterSeconds) } },
       );
     }
-    const creator = sessionUser(request, db.users);
-    const bootstrap = db.users.length === 0;
-    if (!bootstrap && (!creator || creator.role !== "Administrateur")) {
-      return NextResponse.json({ error: "Seul un administrateur connecté peut créer un compte." }, { status: 403 });
-    }
-    const role: AdminUser["role"] =
-      bootstrap || requestedRole === "Administrateur" ? "Administrateur" : "Éditeur";
+    // L'unique compte, créé en premier, est le propriétaire administrateur.
+    const role: AdminUser["role"] = "Administrateur";
 
     const user: AdminUser = {
       id: `user-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
@@ -137,11 +141,8 @@ export async function POST(request: Request) {
     };
     await writeContent({ ...db, users: [...db.users, user] });
 
-    // Pas de cookie ici : la session de l'administrateur connecté reste inchangée.
-    return NextResponse.json({
-      ok: true,
-      user: { id: user.id, name: user.name, email: user.email, role: user.role },
-    });
+    // Compte unique du propriétaire : on ouvre directement sa session.
+    return sessionResponse(user);
   }
 
   /* --------------------------- Mot de passe oublié ------------------------ */
@@ -169,7 +170,12 @@ export async function POST(request: Request) {
     // Phase A : le code est envoyé par e-mail (lib/email.ts). Il n'est
     // retourné dans la réponse que si le driver e-mail est "console"
     // (dev local sans clé Resend) — jamais en production.
-    const delivered = await sendPasswordResetEmail(email, token);
+    // Lien de la page de réinitialisation : domaine public configuré, sinon
+    // l'origine de la requête (fonctionne en local comme en production).
+    const proto = request.headers.get("x-forwarded-proto") || "http";
+    const host = request.headers.get("host");
+    const origin = host ? `${proto}://${host}` : undefined;
+    const delivered = await sendPasswordResetEmail(email, token, origin);
     return NextResponse.json(
       delivered.delivered === "console" ? { ok: true, demoResetToken: token } : { ok: true },
     );
@@ -179,8 +185,8 @@ export async function POST(request: Request) {
   if (action === "reset") {
     const token = str(body.token).trim();
     const newPassword = str(body.newPassword);
-    if (newPassword.length < MIN_PASSWORD)
-      return NextResponse.json({ error: `Mot de passe trop court (${MIN_PASSWORD} caractères minimum).` }, { status: 422 });
+    const pwError = validatePassword(newPassword);
+    if (pwError) return NextResponse.json({ error: pwError }, { status: 422 });
 
     const tokenHash = hashResetToken(token);
     const user = db.users.find((u) => u.resetTokenHash === tokenHash);
@@ -207,8 +213,8 @@ export async function POST(request: Request) {
     if (!verifyPassword(str(body.currentPassword), user.passwordHash))
       return NextResponse.json({ error: "Mot de passe actuel incorrect." }, { status: 401 });
     const newPassword = str(body.newPassword);
-    if (newPassword.length < MIN_PASSWORD)
-      return NextResponse.json({ error: `Mot de passe trop court (${MIN_PASSWORD} caractères minimum).` }, { status: 422 });
+    const pwError = validatePassword(newPassword);
+    if (pwError) return NextResponse.json({ error: pwError }, { status: 422 });
 
     const updated: AdminUser = {
       ...user,
@@ -227,15 +233,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Session invalide. Veuillez vous reconnecter." }, { status: 401 });
     if (!verifyPassword(str(body.password), user.passwordHash))
       return NextResponse.json({ error: "Mot de passe incorrect." }, { status: 401 });
-    const admins = db.users.filter((u) => u.role === "Administrateur");
-    if (user.role === "Administrateur" && admins.length <= 1)
-      return NextResponse.json(
-        {
-          error:
-            "Impossible de supprimer le dernier compte administrateur. Créez un autre administrateur depuis « Utilisateurs » avant de supprimer ce compte.",
-        },
-        { status: 409 },
-      );
+    // Compte unique : sa suppression est autorisée (mot de passe vérifié ci-dessus).
+    // Le système revient alors à zéro compte et une nouvelle inscription du
+    // propriétaire devient possible.
 
     await writeContent({ ...db, users: db.users.filter((u) => u.id !== user.id) });
     const res = NextResponse.json({ ok: true });

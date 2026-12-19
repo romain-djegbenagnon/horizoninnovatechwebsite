@@ -484,7 +484,7 @@ export const DEFAULT_FAQS: Faq[] = [
     id: "devis-gratuit",
     question: "Le devis est-il gratuit ?",
     answer:
-      "Oui, l'étude de votre projet et l'établissement d'un devis détaillé sont gratuits et sans engagement. Le devis précise les prestations, les matériaux et le planning envisagé, en toute transparence.",
+      "Non, l'étude de votre projet et l'établissement d'un devis détaillé ne sont pas gratuits. Le devis précise les prestations, les matériaux et le planning envisagé, en toute transparence.",
   },
 ];
 

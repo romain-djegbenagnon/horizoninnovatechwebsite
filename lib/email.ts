@@ -1,5 +1,6 @@
 import { Resend } from "resend";
 import { generateQuotePdf } from "./pdf";
+import { SITE } from "./content";
 import type { Candidature, ContactMessage, QuoteRequest } from "./requests";
 
 /**
@@ -47,6 +48,7 @@ export async function sendEmail(input: {
   to: string | string[];
   subject: string;
   text: string;
+  html?: string;
   attachments?: Array<{ filename: string; content: Buffer }>;
 }): Promise<EmailResult> {
   const from =
@@ -60,7 +62,7 @@ export async function sendEmail(input: {
         to: input.to,
         subject: input.subject,
         text: input.text,
-        html: toHtml(input.text),
+        html: input.html ?? toHtml(input.text),
         attachments: input.attachments,
       });
       if (error) {
@@ -188,20 +190,60 @@ export async function sendContactNotifications(
 export async function sendPasswordResetEmail(
   email: string,
   token: string,
+  resetBaseUrl?: string,
 ): Promise<EmailResult> {
+  const baseUrl = (resetBaseUrl || process.env.NEXT_PUBLIC_SITE_URL || SITE.siteUrl).replace(/\/$/, "");
+  const resetUrl = `${baseUrl}/admin/reinitialiser-mot-de-passe?token=${encodeURIComponent(token)}`;
+  const text = [
+    `Bonjour,`,
+    ``,
+    `Vous avez demandé une réinitialisation du mot de passe de votre compte administrateur Horizon Innovatech.`,
+    ``,
+    `Cliquez sur le lien suivant pour choisir un nouveau mot de passe (valable 15 minutes) :`,
+    resetUrl,
+    ``,
+    `Ou saisissez ce code sur la page de réinitialisation : ${token}`,
+    ``,
+    `Si vous n'êtes pas à l'origine de cette demande, ignorez ce message : votre mot de passe reste inchangé.`,
+    ``,
+    `— L'équipe Horizon Innovatech`,
+  ].join("\n");
+
+  const html = `<!doctype html>
+<html lang="fr"><body style="margin:0;padding:0;background:#f3f1ec;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1c1917">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:32px 16px">
+    <tr><td align="center">
+      <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e7e2d9">
+        <tr><td style="background:#0a1626;padding:22px 28px">
+          <span style="font-size:17px;font-weight:800;letter-spacing:.04em;color:#ffffff">HORIZON <span style="color:#fb923c">INNOVATECH</span></span>
+          <span style="display:block;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:rgba(255,255,255,.6);margin-top:3px">Construction · Génie civil</span>
+        </td></tr>
+        <tr><td style="padding:28px">
+          <p style="margin:0 0 14px;font-size:16px;line-height:1.6">Bonjour,</p>
+          <p style="margin:0 0 14px;font-size:15px;line-height:1.65;color:#44403c">Vous avez demandé une <strong>réinitialisation du mot de passe</strong> de votre compte administrateur Horizon Innovatech.</p>
+          <p style="margin:0 0 22px;font-size:15px;line-height:1.65;color:#44403c">Cliquez sur le bouton ci-dessous pour choisir un nouveau mot de passe. Ce lien est valable <strong>15 minutes</strong> et ne peut être utilisé qu'une seule fois.</p>
+          <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 22px">
+            <tr><td style="border-radius:10px;background:#e85d0c">
+              <a href="${escapeHtml(resetUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:14px 26px;font-size:15px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:10px">Réinitialiser votre mot de passe</a>
+            </td></tr>
+          </table>
+          <p style="margin:0 0 8px;font-size:13px;line-height:1.6;color:#78716c">Si le bouton ne fonctionne pas, copiez ce lien dans votre navigateur :</p>
+          <p style="margin:0 0 18px;font-size:13px;line-height:1.6;word-break:break-all"><a href="${escapeHtml(resetUrl)}" style="color:#e85d0c">${escapeHtml(resetUrl)}</a></p>
+          <p style="margin:0;font-size:13px;line-height:1.6;color:#78716c">Si vous n'êtes pas à l'origine de cette demande, ignorez ce message : votre mot de passe reste inchangé.</p>
+        </td></tr>
+        <tr><td style="background:#f7f5f1;padding:16px 28px;border-top:1px solid #e7e2d9">
+          <span style="font-size:12px;color:#a8a29e">— L'équipe Horizon Innovatech · Construction de bâtiments, routes &amp; génie civil</span>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body></html>`;
+
   return sendEmail({
     to: email,
     subject: "Réinitialisation de votre mot de passe administrateur",
-    text: [
-      `Bonjour,`,
-      ``,
-      `Vous avez demandé une réinitialisation du mot de passe de votre compte administrateur Horizon Innovatech.`,
-      ``,
-      `Votre code de réinitialisation (valable 15 minutes) : ${token}`,
-      ``,
-      `Saisissez ce code sur l'écran de connexion du tableau de bord (/admin).`,
-      `Si vous n'êtes pas à l'origine de cette demande, ignorez ce message : votre mot de passe reste inchangé.`,
-    ].join("\n"),
+    text,
+    html,
   });
 }
 

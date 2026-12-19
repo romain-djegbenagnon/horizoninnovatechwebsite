@@ -2,11 +2,12 @@ import { NextResponse } from "next/server";
 import { getAdminSession, isAdministrator } from "@/lib/admin-session";
 import { canWriteCollection } from "@/lib/rbac";
 import { validateCollection } from "@/lib/content-schemas";
-import { deleteClientData, exportClientData, listNewsletterSubscribers, readContent, readRequests, setQuoteStatus, writeContent } from "@/lib/server-content";
+import { deleteClientData, exportClientData, listNewsletterSubscribers, readContent, readContentDirect, readRequests, setQuoteStatus, writeContent } from "@/lib/server-content";
 import { isValidEmail } from "@/lib/validation";
 import { reportError } from "@/lib/monitoring";
 import type { ContentDB } from "@/lib/server-content";
-import type { AdminUser } from "@/lib/admin-store";
+import type { AdminUser, TrashEntry } from "@/lib/admin-store";
+import type { Article, Faq, Project, Service, Testimonial } from "@/lib/content";
 
 /**
  * API du tableau de bord (Phase A — PLAN.md §A2).
@@ -84,7 +85,11 @@ export async function PUT(request: Request) {
   }
   const validated = validation.value;
 
-  const db = await readContent();
+  // Lecture directe hors cache : lire via readContent() ici créerait une
+  // entrée de cache périmée pendant cette même requête d'écriture, qui
+  // invalide ensuite le tag — l'ajout serait invisible sur le site à la
+  // première visite (voir readContentDirect dans lib/server-content.ts).
+  const db = await readContentDirect();
 
   // Les hashes ne sont pas renvoyés aux non-admins : ne jamais écraser un
   // hash existant par undefined lors d'un PUT users.
@@ -132,6 +137,73 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Statut invalide." }, { status: 422 });
     }
     await setQuoteStatus(reference, status);
+    return NextResponse.json({ ok: true });
+  }
+
+  // Déplacement atomique vers la corbeille : retrait de la collection +
+  // ajout dans la corbeille en UNE écriture (évite les courses entre deux PUT).
+  if (action === "moveToTrash") {
+    const { kind, entry } = (body ?? {}) as { kind?: unknown; entry?: unknown };
+    const kinds = ["services", "projects", "articles", "testimonials", "faqs"] as const;
+    if (typeof kind !== "string" || !(kinds as readonly string[]).includes(kind)) {
+      return NextResponse.json({ error: "Type d'élément invalide." }, { status: 422 });
+    }
+    const e = entry as { id?: unknown; label?: unknown; slug?: unknown; deletedAt?: unknown; item?: unknown } | null;
+    if (!e || typeof e.slug !== "string" || typeof e.item !== "object" || e.item === null) {
+      return NextResponse.json({ error: "Entrée de corbeille invalide." }, { status: 422 });
+    }
+    const db = await readContentDirect();
+    const keyOf = (it: unknown) => {
+      const r = it as { slug?: unknown; id?: unknown };
+      return typeof r.slug === "string" ? r.slug : typeof r.id === "string" ? r.id : "";
+    };
+    const current = db[kind as (typeof kinds)[number]] as unknown[];
+    const remaining = current.filter((it) => keyOf(it) !== e.slug);
+    if (remaining.length === current.length) {
+      return NextResponse.json({ error: "Élément introuvable (déjà supprimé ?)." }, { status: 404 });
+    }
+    const trashEntry: TrashEntry = {
+      id: typeof e.id === "string" ? e.id : `trash-${Date.now().toString(36)}`,
+      kind: kind as TrashEntry["kind"],
+      label: typeof e.label === "string" ? e.label : e.slug,
+      slug: e.slug,
+      deletedAt: typeof e.deletedAt === "string" ? e.deletedAt : new Date().toISOString(),
+      item: e.item,
+    };
+    await writeContent({ ...db, [kind]: remaining, trash: [trashEntry, ...db.trash] });
+    return NextResponse.json({ ok: true });
+  }
+
+  // Restauration atomique depuis la corbeille (même raison que ci-dessus).
+  if (action === "restoreFromTrash") {
+    const { trashId } = (body ?? {}) as { trashId?: unknown };
+    if (typeof trashId !== "string") {
+      return NextResponse.json({ error: "Identifiant de corbeille invalide." }, { status: 422 });
+    }
+    const db = await readContentDirect();
+    const entry = db.trash.find((t) => t.id === trashId);
+    if (!entry) {
+      return NextResponse.json({ error: "Élément introuvable dans la corbeille." }, { status: 404 });
+    }
+    const trash = db.trash.filter((t) => t.id !== trashId);
+    let next: ContentDB;
+    switch (entry.kind) {
+      case "services":
+        next = { ...db, services: [...db.services, entry.item as Service], trash };
+        break;
+      case "projects":
+        next = { ...db, projects: [entry.item as Project, ...db.projects], trash };
+        break;
+      case "articles":
+        next = { ...db, articles: [entry.item as Article, ...db.articles], trash };
+        break;
+      case "testimonials":
+        next = { ...db, testimonials: [...db.testimonials, entry.item as Testimonial], trash };
+        break;
+      default:
+        next = { ...db, faqs: [...db.faqs, entry.item as Faq], trash };
+    }
+    await writeContent(next);
     return NextResponse.json({ ok: true });
   }
 

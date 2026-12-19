@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { PageHero } from "@/components/shared/PageHero";
 import { CTASection } from "@/components/shared/CTASection";
@@ -10,8 +11,12 @@ export const metadata: Metadata = {
     "Galerie des réalisations Horizon Innovatech : immeubles, écoles, entrepôts, routes, ponts et réseaux de génie civil livrés au Bénin.",
 };
 
-export default async function ProjectsPage() {
+async function GallerySection() {
   const db = await readContent();
+  return <ProjectsGallery projects={db.projects} />;
+}
+
+export default function ProjectsPage() {
   return (
     <>
       <PageHero
@@ -21,7 +26,17 @@ export default async function ProjectsPage() {
       />
       <section className="py-16 sm:py-20">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <ProjectsGallery projects={db.projects} />
+          <Suspense
+            fallback={
+              <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3" aria-hidden>
+                {[0, 1, 2, 3, 4, 5].map((i) => (
+                  <div key={i} className="aspect-[4/3] animate-pulse rounded-2xl bg-slate-200" />
+                ))}
+              </div>
+            }
+          >
+            <GallerySection />
+          </Suspense>
         </div>
       </section>
       <CTASection />

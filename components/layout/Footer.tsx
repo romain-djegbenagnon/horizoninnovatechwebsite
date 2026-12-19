@@ -1,21 +1,12 @@
 import Link from "next/link";
 import { Phone, Mail, MapPin, Clock, ArrowRight } from "lucide-react";
-import { cacheLife } from "next/cache";
 import { NAV_LINKS, SITE } from "@/lib/content";
 import { NewsletterForm } from "@/components/forms/NewsletterForm";
 import { readContent } from "@/lib/server-content";
 import { Logo } from "./Logo";
 import { getSocialLinks } from "./SocialIcons";
 
-{}/** Année courante mise en cache (exigence Cache Components de Next.js 16). */
-async function getCurrentYear() {
-  "use cache";
-  cacheLife("weeks");
-  return new Date().getFullYear();
-}
-
 export async function Footer() {
-  const year = await getCurrentYear();
   const { settings, services } = await readContent();
   const phoneHref = `tel:+${settings.whatsappNumber}`;
   const socialLinks = getSocialLinks(settings);
@@ -115,10 +106,8 @@ export async function Footer() {
         </div>
       </div>
       <div className="border-t border-white/10">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 px-4 py-6 text-sm text-white/50 sm:flex-row sm:px-6 lg:px-8">
-          <p>© {year} Horizon Innovatech — Tous droits réservés.</p>
-          <nav aria-label="Liens légaux et informations" className="flex flex-wrap items-center gap-x-5 gap-y-2">
-            <Link href="/mentions-legales" className="transition hover:text-white">Mentions légales</Link>
+        <div className="mx-auto flex max-w-7xl flex-col items-center gap-3 px-4 py-6 text-sm text-white/50 sm:flex-row sm:justify-end sm:px-6 lg:px-8">
+          <nav aria-label="Liens légaux et informations" className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 sm:justify-end">
             <Link href="/confidentialite" className="transition hover:text-white">Confidentialité</Link>
             <Link href="/faq" className="transition hover:text-white">FAQ</Link>
             <Link href="/carrieres" className="transition hover:text-white">Carrières</Link>

@@ -15,6 +15,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { cacheLife, cacheTag, revalidatePath, revalidateTag } from "next/cache";
+import { deleteStoredImage, isStoredImageRef } from "./storage";
 import {
   ARTICLES,
   DEFAULT_FAQS,
@@ -30,7 +31,7 @@ import {
   type Testimonial,
 } from "./content";
 import type { AdminUser, SiteSettings, TrashEntry } from "./admin-store";
-import { hashPassword } from "./auth";
+
 import { getPrisma, hasDatabase } from "./prisma";
 import type {
   Candidature,
@@ -85,18 +86,9 @@ const SEED_DB: ContentDB = {
   articles: ARTICLES,
   testimonials: TESTIMONIALS,
   faqs: DEFAULT_FAQS,
-  users: [
-    {
-      id: "user-admin",
-      name: "Administrateur",
-      email: "admin@horizoninnovatech.com",
-      role: "Administrateur",
-      createdAt: "2026-01-01",
-      // Mot de passe démo seedé : "horizon-admin" (haché, jamais en clair).
-      // À changer dès la première connexion en production.
-      passwordHash: hashPassword("horizon-admin"),
-    },
-  ],
+  // Aucun compte par défaut : le système fonctionne avec un seul compte,
+  // celui du propriétaire, créé lors de la première inscription.
+  users: [],
   settings: SEED_SETTINGS,
   trash: [],
 };
@@ -147,13 +139,12 @@ const STATUS_FROM_DB: Record<string, QuoteRequest["status"]> = {
 /* ------------------------------------------------------------------ */
 
 /**
- * Lecture mise en cache des tags (exigence Cache Components) :
- * le fichier n'est relu que lors de l'invalidation par writeContent().
+ * Lecture directe du fichier JSON (sans cache) : implémentation de
+ * loadContentFromFile, aussi utilisée par readContentDirect() pour les
+ * handlers d'écriture (qui ne doivent pas créer d'entrée de cache
+ * périmée pendant la requête qui invalide ensuite le tag).
  */
-async function loadContentFromFile(): Promise<ContentDB> {
-  "use cache";
-  cacheTag("site-content");
-  cacheLife("hours");
+async function loadContentFromFileUncached(): Promise<ContentDB> {
   try {
     const raw = await readFile(CONTENT_FILE, "utf8");
     const parsed = JSON.parse(raw) as Partial<ContentDB>;
@@ -165,16 +156,20 @@ async function loadContentFromFile(): Promise<ContentDB> {
         ? parsed.testimonials
         : SEED_DB.testimonials,
       faqs: Array.isArray(parsed.faqs) ? parsed.faqs : SEED_DB.faqs,
-      users:
-        Array.isArray(parsed.users) && parsed.users.length > 0
-          ? parsed.users
-          : SEED_DB.users,
+      users: Array.isArray(parsed.users) ? parsed.users : SEED_DB.users,
       settings: { ...SEED_SETTINGS, ...(parsed.settings ?? {}) },
       trash: Array.isArray(parsed.trash) ? parsed.trash : [],
     };
   } catch {
     return SEED_DB;
   }
+}
+
+async function loadContentFromFile(): Promise<ContentDB> {
+  "use cache";
+  cacheTag("site-content");
+  cacheLife("hours");
+  return loadContentFromFileUncached();
 }
 
 async function writeContentFile(db: ContentDB): Promise<void> {
@@ -186,10 +181,33 @@ async function writeContentFile(db: ContentDB): Promise<void> {
 /* Contenu du site — driver PostgreSQL/Prisma (production)             */
 /* ------------------------------------------------------------------ */
 
-async function loadContentFromDb(): Promise<ContentDB> {
-  "use cache";
-  cacheTag("site-content");
-  cacheLife("hours");
+/** Ligne `User` Prisma -> AdminUser (partagé lecture contenu + session). */
+export type DbUserRow = {
+  id: string;
+  name: string | null;
+  email: string;
+  role: string;
+  createdAt: Date;
+  passwordHash: string | null;
+  resetTokenHash: string | null;
+  resetTokenExpires: Date | null;
+};
+
+export function mapDbUserRow(u: DbUserRow): AdminUser {
+  return {
+    id: u.id,
+    name: u.name ?? "",
+    email: u.email,
+    role: (u.role === "Éditeur" ? "Éditeur" : "Administrateur") as AdminUser["role"],
+    createdAt: u.createdAt.toISOString().slice(0, 10),
+    ...(u.passwordHash ? { passwordHash: u.passwordHash } : {}),
+    ...(u.resetTokenHash ? { resetTokenHash: u.resetTokenHash } : {}),
+    ...(u.resetTokenExpires ? { resetTokenExpires: u.resetTokenExpires.toISOString() } : {}),
+  };
+}
+
+/** Lecture directe PostgreSQL (sans cache) : implémentation de loadContentFromDb. */
+async function loadContentFromDbUncached(): Promise<ContentDB> {
   const prisma = getPrisma();
   if (!prisma) return SEED_DB;
 
@@ -258,18 +276,7 @@ async function loadContentFromDb(): Promise<ContentDB> {
       context: t.context,
     })),
     faqs: faqs.map((f) => ({ id: f.id, question: f.question, answer: f.answer })),
-    users: users.map((u) => ({
-      id: u.id,
-      name: u.name ?? "",
-      email: u.email,
-      role: (u.role === "Éditeur" ? "Éditeur" : "Administrateur") as AdminUser["role"],
-      createdAt: u.createdAt.toISOString().slice(0, 10),
-      ...(u.passwordHash ? { passwordHash: u.passwordHash } : {}),
-      ...(u.resetTokenHash ? { resetTokenHash: u.resetTokenHash } : {}),
-      ...(u.resetTokenExpires
-        ? { resetTokenExpires: u.resetTokenExpires.toISOString() }
-        : {}),
-    })),
+    users: users.map(mapDbUserRow),
     settings: settingsRow
       ? {
           siteName: settingsRow.siteName,
@@ -296,6 +303,13 @@ async function loadContentFromDb(): Promise<ContentDB> {
       item: t.item,
     })),
   };
+}
+
+async function loadContentFromDb(): Promise<ContentDB> {
+  "use cache";
+  cacheTag("site-content");
+  cacheLife("hours");
+  return loadContentFromDbUncached();
 }
 
 async function writeContentToDb(db: ContentDB): Promise<void> {
@@ -380,7 +394,10 @@ async function writeContentToDb(db: ContentDB): Promise<void> {
       create: { id: "site", ...db.settings },
       update: { ...db.settings },
     }),
-  ]);
+    // Timeout relevé : la transaction supprime/recrée toutes les collections
+    // (~15 requêtes séquentielles) — sur une base distante (Aiven), le
+    // défaut Prisma de 5 s peut expirer en pleine écriture du dashboard.
+  ], { timeout: 30_000 });
 }
 
 /* ------------------------------------------------------------------ */
@@ -393,15 +410,67 @@ export async function readContent(): Promise<ContentDB> {
   return loadContentFromFile();
 }
 
+/**
+ * Lecture toujours fraîche, hors cache "use cache".
+ * Réservée aux handlers d'écriture (PUT contenu, actions d'authentif.) :
+ * y lire via readContent() créait une entrée de cache périmée pendant la
+ * requête même qui invalide ensuite le tag — l'ajout du dashboard
+ * n'apparaissait alors sur le site qu'à la visite suivante.
+ */
+export async function readContentDirect(): Promise<ContentDB> {
+  if (hasDatabase()) return loadContentFromDbUncached();
+  warnJsonFallback();
+  return loadContentFromFileUncached();
+}
+
+/** Références d'images stockées chez nous (supprimables) présentes dans un contenu. */
+function collectStoredImageRefs(db: ContentDB): Set<string> {
+  const out = new Set<string>();
+  const add = (v: unknown) => {
+    if (typeof v === "string" && isStoredImageRef(v)) out.add(v);
+  };
+  const fromItem = (item: unknown) => {
+    if (!item || typeof item !== "object") return;
+    const rec = item as Record<string, unknown>;
+    add(rec.image);
+    if (Array.isArray(rec.gallery)) for (const g of rec.gallery) add(g);
+  };
+  for (const s of db.services) add(s.image);
+  for (const p of db.projects) {
+    add(p.image);
+    for (const g of p.gallery) add(g);
+  }
+  for (const a of db.articles) add(a.image);
+  for (const t of db.trash) fromItem(t.item);
+  return out;
+}
+
 export async function writeContent(db: ContentDB): Promise<void> {
+  const before = await readContentDirect().catch(() => null);
   if (hasDatabase()) {
     await writeContentToDb(db);
   } else {
     warnJsonFallback();
     await writeContentFile(db);
   }
-  // Invalide le cache de lecture et régénère le site public immédiatement
-  revalidateTag("site-content", "max");
+  // Suppression physique des fichiers images devenus orphelins :
+  // suppression définitive depuis la corbeille, vidage de la corbeille,
+  // ou remplacement d'image d'un élément. Les images encore référencées
+  // (y compris dans la corbeille, donc restaurables) sont conservées.
+  if (before) {
+    const afterRefs = collectStoredImageRefs(db);
+    const orphans = [...collectStoredImageRefs(before)].filter((r) => !afterRefs.has(r));
+    if (orphans.length > 0) {
+      await Promise.allSettled(orphans.map((ref) => deleteStoredImage(ref)));
+      console.info("[contenu] images orphelines supprimées du stockage:", orphans);
+    }
+  }
+  // Invalide le cache de lecture et régénère le site public immédiatement.
+  // expire: 0 (et non le profil "max") : la prochaine requête doit bloquer
+  // sur des données fraîches — avec "max", elle recevrait l'ancien contenu
+  // pendant la revalidation en arrière-plan, et un ajout du dashboard
+  // semblerait absent du site à la première visite.
+  revalidateTag("site-content", { expire: 0 });
   revalidatePath("/", "layout");
 }
 

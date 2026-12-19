@@ -1,8 +1,7 @@
 "use client";
 
 import { Briefcase, HardHat, MessageSquare, Newspaper, Quote, RotateCcw, Trash2 } from "lucide-react";
-import { formatDateFr, saveArticles, saveFaqs, saveProjects, saveServices, saveTestimonials, saveTrash, useArticles, useFaqs, useProjects, useServices, useTestimonials, useTrash, type TrashEntry } from "@/lib/admin-store";
-import type { Article, Faq, Project, Service, Testimonial } from "@/lib/content";
+import { formatDateFr, restoreFromTrash, saveTrash, useTrash, type TrashEntry } from "@/lib/admin-store";
 
 const KIND_LABELS: Record<TrashEntry["kind"], string> = {
   services: "Service",
@@ -23,19 +22,9 @@ const KIND_ICONS: Record<TrashEntry["kind"], typeof Briefcase> = {
 /** Corbeille : éléments supprimés des sections Services / Réalisations / Actualités / Témoignages, restaurables ou supprimables définitivement. */
 export function TrashManager() {
   const trash = useTrash();
-  const services = useServices();
-  const projects = useProjects();
-  const articles = useArticles();
-  const testimonials = useTestimonials();
-  const faqs = useFaqs();
 
   function restore(entry: TrashEntry) {
-    if (entry.kind === "services") saveServices([...services, entry.item as Service]);
-    if (entry.kind === "projects") saveProjects([entry.item as Project, ...projects]);
-    if (entry.kind === "articles") saveArticles([entry.item as Article, ...articles]);
-    if (entry.kind === "testimonials") saveTestimonials([...testimonials, entry.item as Testimonial]);
-    if (entry.kind === "faqs") saveFaqs([...faqs, entry.item as Faq]);
-    saveTrash(trash.filter((t) => t.id !== entry.id));
+    restoreFromTrash(entry);
   }
 
   function deleteForever(entry: TrashEntry) {
